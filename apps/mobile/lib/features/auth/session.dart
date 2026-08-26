@@ -45,7 +45,8 @@ class Session extends ChangeNotifier {
           ? 'Incorrect phone number or password.'
           : exception.message;
     } catch (_) {
-      _error = 'Could not reach the STCL backend. Is the Django server running?';
+      _error =
+          'Could not reach the STCL backend. Is the Django server running?';
     } finally {
       _busy = false;
       notifyListeners();

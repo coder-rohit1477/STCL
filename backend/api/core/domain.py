@@ -52,8 +52,13 @@ TERMINAL_RIDE_STATES: list[str] = [
     entry["value"] for entry in contract()["rideStates"] if entry["terminal"]
 ]
 
-# --- Other enum groups -----------------------------------------------------
+# --- Booking types ---------------------------------------------------------
 RIDE_TYPE_CHOICES = choices("rideTypes")
+RIDE_TYPE_NOW = "NOW"
+RIDE_TYPE_SCHEDULED = "SCHEDULED"
+RIDE_TYPE_SUBSCRIPTION = "SUBSCRIPTION"
+
+# --- Other enum groups -----------------------------------------------------
 VERIFICATION_STATE_CHOICES = choices("verificationStates")
 PAYMENT_STATE_CHOICES = choices("paymentStates")
 PAYMENT_METHOD_CHOICES = choices("paymentMethods")

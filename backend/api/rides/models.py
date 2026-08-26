@@ -37,7 +37,7 @@ class Ride(TimeStampedModel):
     )
 
     ride_type = models.CharField(
-        max_length=16, choices=domain.RIDE_TYPE_CHOICES, default="IMMEDIATE"
+        max_length=16, choices=domain.RIDE_TYPE_CHOICES, default=domain.RIDE_TYPE_NOW
     )
     state = models.CharField(
         max_length=20,
@@ -74,10 +74,24 @@ class Ride(TimeStampedModel):
         db_table = "rides_ride"
         indexes = [
             models.Index(fields=["state", "-created_at"], name="ride_state_created_idx"),
+            # Serves the driver's "my active rides" query.
+            models.Index(fields=["driver", "state"], name="ride_driver_state_idx"),
+            # Serves the student's ride history.
+            models.Index(fields=["student", "-created_at"], name="ride_student_idx"),
         ]
 
     def __str__(self) -> str:
         return f"Ride {self.public_id} [{self.state}]"
+
+    @property
+    def pickup_at(self):
+        """Effective pickup time.
+
+        SCHEDULED rides carry an explicit `scheduled_for`; a NOW ride departs
+        when it was booked, so its pickup time is `created_at`. Clients read this
+        instead of branching on `ride_type`.
+        """
+        return self.scheduled_for or self.created_at
 
     # -- state machine ------------------------------------------------------
     @property

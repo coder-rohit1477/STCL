@@ -50,3 +50,114 @@ def ride(db, student, driver):
         dropoff_longitude="75.742500",
         fare_amount="150.00",
     )
+
+
+@pytest.fixture
+def verified_online_driver(driver):
+    """A driver who satisfies both SRS preconditions for accepting rides."""
+    from django.utils import timezone
+
+    profile = driver.driver_profile
+    profile.verification_state = "VERIFIED"
+    profile.verified_at = timezone.now()
+    profile.is_online = True
+    profile.save(update_fields=["verification_state", "verified_at", "is_online"])
+    return driver
+
+
+@pytest.fixture
+def second_driver(db):
+    """A second verified, online driver — used for the acceptance race test."""
+    from django.utils import timezone
+
+    user = User.objects.create_user(
+        phone="+919000000003",
+        password="demo-pass-1234",
+        full_name="Rival Driver",
+        role=domain.ROLE_DRIVER,
+    )
+    DriverProfile.objects.create(
+        user=user,
+        licence_number="RJ14-2026-0002",
+        verification_state="VERIFIED",
+        verified_at=timezone.now(),
+        is_online=True,
+    )
+    return user
+
+
+@pytest.fixture
+def other_student(db):
+    """A second student, for cross-tenant isolation tests."""
+    user = User.objects.create_user(
+        phone="+919000000004",
+        password="demo-pass-1234",
+        full_name="Other Student",
+        role=domain.ROLE_STUDENT,
+    )
+    StudentProfile.objects.create(user=user, university_id="MUJ2427010004")
+    return user
+
+
+@pytest.fixture
+def vehicle(db, verified_online_driver):
+    from fleet.models import Vehicle
+
+    return Vehicle.objects.create(
+        driver=verified_online_driver.driver_profile,
+        registration_number="RJ14-CA-9999",
+        make="Maruti Suzuki",
+        model="Dzire",
+        colour="White",
+        verification_state="VERIFIED",
+        is_active=True,
+    )
+
+
+@pytest.fixture
+def api():
+    """An unauthenticated DRF client with a helper to sign in as a user."""
+    from rest_framework.test import APIClient
+
+    class Client(APIClient):
+        def login_as(self, user):
+            response = self.post(
+                "/api/v1/auth/token/",
+                {"phone": user.phone, "password": "demo-pass-1234"},
+            )
+            assert response.status_code == 200, response.content
+            self.credentials(HTTP_AUTHORIZATION=f"Bearer {response.json()['access']}")
+            return self
+
+        def logout_user(self):
+            self.credentials()
+            return self
+
+    return Client()
+
+
+TRIP = {
+    "pickup_address": "MUJ Gate 1",
+    "pickup_latitude": "26.843100",
+    "pickup_longitude": "75.565100",
+    "dropoff_address": "Vaishali Nagar, Jaipur",
+    "dropoff_latitude": "26.909700",
+    "dropoff_longitude": "75.742500",
+}
+
+
+@pytest.fixture
+def trip():
+    """Reusable pickup/drop-off payload."""
+    return dict(TRIP)
+
+
+@pytest.fixture
+def requested_ride(db, student, trip, api):
+    """A ride created through the API, left in REQUESTED."""
+    response = api.login_as(student).post("/api/v1/rides/", {"ride_type": "NOW", **trip})
+    assert response.status_code == 201, response.content
+    api.logout_user()
+    from rides.models import Ride
+
+    return Ride.objects.get(public_id=response.json()["id"])

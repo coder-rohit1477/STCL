@@ -37,16 +37,16 @@ export const rideStatesLabels: Readonly<Record<RideState, string>> = {
   CANCELLED: "Cancelled",
 };
 
-export type RideType = "IMMEDIATE" | "SCHEDULED" | "SUBSCRIPTION";
+export type RideType = "NOW" | "SCHEDULED" | "SUBSCRIPTION";
 
 export const rideTypes: ReadonlyArray<{ value: RideType; label: string }> = [
-  { value: "IMMEDIATE", label: "Book now" },
+  { value: "NOW", label: "Book now" },
   { value: "SCHEDULED", label: "Scheduled" },
   { value: "SUBSCRIPTION", label: "Monthly subscription" },
 ] as const;
 
 export const rideTypesLabels: Readonly<Record<RideType, string>> = {
-  IMMEDIATE: "Book now",
+  NOW: "Book now",
   SCHEDULED: "Scheduled",
   SUBSCRIPTION: "Monthly subscription",
 };

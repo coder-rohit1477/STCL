@@ -6,10 +6,12 @@ app for students and drivers, a Django REST backend, and a React admin panel.
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 0 — foundation and architecture.**
-> The domain model, authentication, role-based authorization and the ride state
-> machine exist. Booking flows, payments, maps, push notifications, live tracking
-> and SOS workflows are **not built yet**. See [`docs/PHASE-0.md`](docs/PHASE-0.md).
+> **Status: Phase 1 — end-to-end booking flow.**
+> A student can book a ride, a driver can see and accept it, and the student sees
+> the accepted state with driver and vehicle details — through the real API and
+> database. Maps, payments, push notifications, live GPS tracking, subscriptions
+> and SOS workflows are **not built yet**.
+> See [`docs/PHASE-1.md`](docs/PHASE-1.md).
 
 ## Repository layout
 
@@ -85,9 +87,31 @@ REQUESTED ──► ACCEPTED ──► DRIVER_ARRIVING ──► IN_PROGRESS ─
 persisting a bad state — an in-progress ride cannot be cancelled, and a
 completed ride cannot be reopened.
 
+## Ride booking
+
+The implemented slice, end to end:
+
+```
+Student books ──► Ride REQUESTED ──► Driver sees request ──► Driver accepts
+                                                                   │
+   Student re-fetches ◄── Ride ACCEPTED + driver & vehicle ◄────────┘
+```
+
+Fares are **fixed**: `max(base + distance_km × per_km_rate, minimum)`, computed
+server-side from coordinates. No surge or dynamic pricing, per the SRS.
+
+Try it with the seeded demo accounts — see [`docs/DEMO.md`](docs/DEMO.md):
+
+```bash
+cd backend/api && ./.venv/bin/python manage.py seed_demo
+```
+
 ## Documentation
 
 - [`docs/SETUP.md`](docs/SETUP.md) — development setup, per-app commands
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, request flow, decisions
 - [`docs/DOMAIN_MODEL.md`](docs/DOMAIN_MODEL.md) — the 12 core entities and how they relate
-- [`docs/PHASE-0.md`](docs/PHASE-0.md) — what this phase delivered and what it did not
+- [`docs/API.md`](docs/API.md) — endpoints, payloads, authorization rules
+- [`docs/DEMO.md`](docs/DEMO.md) — demo accounts and the flow to show
+- [`docs/PHASE-0.md`](docs/PHASE-0.md) — foundation phase
+- [`docs/PHASE-1.md`](docs/PHASE-1.md) — booking flow phase

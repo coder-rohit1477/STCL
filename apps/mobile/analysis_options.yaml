@@ -16,11 +16,13 @@ analyzer:
     strict-casts: true
     strict-raw-types: true
 
+# `require_trailing_commas` is deliberately NOT enabled: it contradicts the
+# Dart 3.7+ formatter, which owns comma placement. `dart format` is the
+# authority on layout; these rules cover correctness and idiom only.
 linter:
   rules:
     - always_declare_return_types
     - avoid_print
     - prefer_const_constructors
     - prefer_final_locals
-    - require_trailing_commas
     - unawaited_futures

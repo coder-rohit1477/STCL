@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -140,13 +142,52 @@ def _dart_ident(wire: str) -> str:
     return head + "".join(p.capitalize() for p in rest)
 
 
+def _dart_format(source: str) -> str:
+    """Return `source` as `dart format` would write it, if the SDK is available.
+
+    The formatter picks its style from the enclosing package's language version
+    (pubspec `environment.sdk`), so the scratch file must live *inside*
+    apps/mobile — formatting in a bare temp directory would use a newer style
+    and disagree with `dart format lib`. `.dart_tool/` is gitignored and
+    excluded from analysis, so nothing leaks.
+
+    Without this, running `dart format` in apps/mobile would rewrite the
+    generated file and `--check` would then call it stale on every run.
+    """
+    dart = shutil.which("dart")
+    if dart is None:
+        return source
+
+    scratch_dir = DART_OUT.parents[2].parent / ".dart_tool" / "stcl_gen"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    scratch = scratch_dir / "generated.dart"
+    try:
+        scratch.write_text(source)
+        result = subprocess.run(  # noqa: S603 - fixed binary, no shell
+            [dart, "format", "--summary=none", str(scratch)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            return source
+        return scratch.read_text()
+    except (OSError, subprocess.TimeoutExpired):
+        return source
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="verify files are up to date")
     args = parser.parse_args()
 
     data = json.loads(CONTRACT.read_text())
-    targets = {TS_OUT: render_ts(data), DART_OUT: render_dart(data)}
+    targets = {
+        TS_OUT: render_ts(data),
+        DART_OUT: _dart_format(render_dart(data)),
+    }
 
     stale = []
     for path, content in targets.items():

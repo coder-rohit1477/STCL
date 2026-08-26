@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../shared/feedback.dart';
+import '../../shared/formatting.dart';
+import '../../shared/status_chip.dart';
+import '../../shared/trip_route.dart';
+import '../rides/models/ride.dart';
+import '../rides/ride_controllers.dart';
+
+/// Every ride this student has booked, newest first.
+class RideHistoryScreen extends StatelessWidget {
+  const RideHistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<StudentRidesController>();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ride history')),
+      body: RefreshIndicator(
+        onRefresh: controller.refresh,
+        child: controller.history.isEmpty && !controller.busy
+            ? ListView(
+                children: const [
+                  SizedBox(height: 80),
+                  EmptyState(
+                    icon: Icons.history,
+                    title: 'No rides yet',
+                    description: 'Rides you book will be listed here.',
+                  ),
+                ],
+              )
+            : ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: controller.history.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, index) =>
+                    RideHistoryCard(ride: controller.history[index]),
+              ),
+      ),
+    );
+  }
+}
+
+/// One row of ride history.
+class RideHistoryCard extends StatelessWidget {
+  const RideHistoryCard({required this.ride, this.onTap, super.key});
+
+  final Ride ride;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  RideStateChip(state: ride.state, label: ride.stateLabel),
+                  const Spacer(),
+                  Text(
+                    rupees(ride.fareAmount),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TripRoute(
+                pickup: ride.pickupAddress,
+                destination: ride.dropoffAddress,
+                dense: true,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Icon(
+                    ride.isScheduled ? Icons.event : Icons.bolt,
+                    size: 14,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    friendlyDateTime(ride.pickupAt),
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: theme.colorScheme.outline),
+                  ),
+                  if (ride.driver != null) ...[
+                    const SizedBox(width: 12),
+                    Icon(Icons.person_outline,
+                        size: 14, color: theme.colorScheme.outline),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        ride.driver!.fullName,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: theme.colorScheme.outline),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

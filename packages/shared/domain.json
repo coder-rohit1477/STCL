@@ -24,7 +24,7 @@
     "CANCELLED": []
   },
   "rideTypes": [
-    { "value": "IMMEDIATE", "label": "Book now" },
+    { "value": "NOW", "label": "Book now" },
     { "value": "SCHEDULED", "label": "Scheduled" },
     { "value": "SUBSCRIPTION", "label": "Monthly subscription" }
   ],

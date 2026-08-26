@@ -6,6 +6,8 @@ import 'core/domain/generated.dart';
 import 'features/auth/session.dart';
 import 'features/driver/driver_home.dart';
 import 'features/guardian/guardian_home.dart';
+import 'features/rides/ride_controllers.dart';
+import 'features/rides/rides_repository.dart';
 import 'features/student/student_home.dart';
 import 'shared/theme.dart';
 
@@ -17,8 +19,21 @@ class StclApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => Session(client: client),
+    final repository = RidesRepository(client);
+
+    // Both ride controllers are provided at the root so a role shell can be
+    // swapped without re-wiring dependencies. Each only fetches once its own
+    // screen mounts, so the unused one costs nothing.
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => Session(client: client)),
+        ChangeNotifierProvider(
+          create: (_) => StudentRidesController(repository),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => DriverRidesController(repository),
+        ),
+      ],
       child: MaterialApp(
         title: 'STCL',
         debugShowCheckedModeBanner: false,
@@ -142,9 +157,10 @@ class _SignInScreenState extends State<SignInScreen> {
                         labelText: 'Phone number',
                         border: OutlineInputBorder(),
                       ),
-                      validator: (value) => (value == null || value.trim().isEmpty)
-                          ? 'Enter your phone number'
-                          : null,
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
+                              ? 'Enter your phone number'
+                              : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(

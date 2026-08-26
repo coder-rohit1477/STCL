@@ -34,7 +34,7 @@ enum RideState {
 }
 
 enum RideType {
-  immediate('IMMEDIATE', 'Book now'),
+  now('NOW', 'Book now'),
   scheduled('SCHEDULED', 'Scheduled'),
   subscription('SUBSCRIPTION', 'Monthly subscription');
 
@@ -58,7 +58,8 @@ enum VerificationState {
 
   static VerificationState fromWire(String value) =>
       VerificationState.values.firstWhere((e) => e.wire == value,
-          orElse: () => throw ArgumentError('Unknown VerificationState: $value'));
+          orElse: () =>
+              throw ArgumentError('Unknown VerificationState: $value'));
 }
 
 enum PaymentState {
@@ -102,7 +103,8 @@ enum SubscriptionState {
 
   static SubscriptionState fromWire(String value) =>
       SubscriptionState.values.firstWhere((e) => e.wire == value,
-          orElse: () => throw ArgumentError('Unknown SubscriptionState: $value'));
+          orElse: () =>
+              throw ArgumentError('Unknown SubscriptionState: $value'));
 }
 
 enum NotificationKind {
@@ -118,7 +120,8 @@ enum NotificationKind {
 
   static NotificationKind fromWire(String value) =>
       NotificationKind.values.firstWhere((e) => e.wire == value,
-          orElse: () => throw ArgumentError('Unknown NotificationKind: $value'));
+          orElse: () =>
+              throw ArgumentError('Unknown NotificationKind: $value'));
 }
 
 enum SosState {
@@ -162,4 +165,7 @@ const Map<RideState, List<RideState>> rideTransitions = {
 bool canTransition(RideState from, RideState to) =>
     rideTransitions[from]?.contains(to) ?? false;
 
-const List<RideState> terminalRideStates = [RideState.completed, RideState.cancelled];
+const List<RideState> terminalRideStates = [
+  RideState.completed,
+  RideState.cancelled
+];
