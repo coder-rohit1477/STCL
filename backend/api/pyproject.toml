@@ -1,0 +1,28 @@
+[project]
+name = "stcl-api"
+version = "0.1.0"
+description = "STCL (Student Commute and Logistics) backend API"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "DJ", "C4", "SIM"]
+ignore = [
+    "E501",   # line length is enforced by the formatter
+    "DJ001",  # blank=True on CharField is intentional across STCL models
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "accounts", "core", "engagement", "fleet", "payments", "rides", "safety", "config",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["test_*.py", "tests.py"]
+testpaths = ["tests"]
+addopts = "-q"

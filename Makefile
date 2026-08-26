@@ -1,0 +1,100 @@
+# STCL developer tasks. Run `make help` for the list.
+
+SHELL := /bin/bash
+BACKEND := backend/api
+ADMIN := apps/admin
+MOBILE := apps/mobile
+PY := $(BACKEND)/.venv/bin/python
+PIP := $(BACKEND)/.venv/bin/pip
+RUFF := $(BACKEND)/.venv/bin/ruff
+PG_BIN := /opt/homebrew/opt/postgresql@18/bin
+
+.DEFAULT_GOAL := help
+.PHONY: help setup setup-backend setup-admin setup-mobile backend admin \
+        test test-all test-backend test-admin test-mobile lint lint-backend \
+        lint-admin lint-mobile format migrate migrations superuser gen \
+        gen-check clean
+
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
+		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+setup: setup-backend setup-admin setup-mobile ## Full local setup (all three apps)
+	@echo ""
+	@echo "Setup complete. Next:"
+	@echo "  make backend   # Django on :8000"
+	@echo "  make admin     # admin panel on :5173"
+	@echo "  make test-all  # every test suite"
+
+setup-backend: ## Create the venv, install deps, run migrations
+	@test -d $(BACKEND)/.venv || python3 -m venv $(BACKEND)/.venv
+	@$(PIP) install --quiet --upgrade pip
+	@$(PIP) install --quiet -r $(BACKEND)/requirements.txt
+	@$(PIP) install --quiet pytest pytest-django ruff
+	@test -f $(BACKEND)/.env || cp $(BACKEND)/.env.example $(BACKEND)/.env
+	@$(MAKE) migrate
+
+setup-admin: ## Install admin dependencies
+	@cd $(ADMIN) && npm install --silent
+	@test -f $(ADMIN)/.env.local || cp $(ADMIN)/.env.example $(ADMIN)/.env.local
+
+setup-mobile: ## Fetch Flutter packages (skipped if the SDK is absent)
+	@if command -v flutter >/dev/null 2>&1; then \
+		cd $(MOBILE) && flutter pub get; \
+	else \
+		echo "flutter not found — skipping. See docs/SETUP.md section 4."; \
+	fi
+
+backend: ## Run the Django dev server
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py runserver
+
+admin: ## Run the admin dev server
+	@cd $(ADMIN) && npm run dev
+
+migrate: ## Apply database migrations
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py migrate
+
+migrations: ## Generate new migrations
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py makemigrations
+
+superuser: ## Create an admin account
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py createsuperuser
+
+test: test-backend test-admin ## Run backend + admin test suites
+
+test-all: test-backend test-admin test-mobile ## Run every test suite
+
+test-backend: ## Run backend tests
+	@cd $(BACKEND) && PATH="$(PG_BIN):$$PATH" .venv/bin/python -m pytest
+
+test-admin: ## Run admin tests
+	@cd $(ADMIN) && npm test
+
+test-mobile: ## Run Flutter tests (requires the Flutter SDK)
+	@cd $(MOBILE) && flutter test
+
+lint: lint-backend lint-admin lint-mobile ## Lint everything
+
+lint-backend: ## Lint the backend
+	@cd $(BACKEND) && .venv/bin/ruff check .
+
+lint-admin: ## Lint + typecheck the admin panel
+	@cd $(ADMIN) && npm run lint && npm run typecheck
+
+lint-mobile: ## Analyse the Flutter app
+	@cd $(MOBILE) && flutter analyze
+
+format: ## Format backend code
+	@cd $(BACKEND) && .venv/bin/ruff format .
+
+gen: ## Regenerate the shared domain constants
+	@python3 scripts/gen_shared.py
+
+gen-check: ## Fail if the generated constants are stale
+	@python3 scripts/gen_shared.py --check
+
+clean: ## Remove build artefacts and caches
+	@rm -rf $(ADMIN)/dist $(ADMIN)/node_modules/.vite
+	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
+	@find . -name .pytest_cache -type d -prune -exec rm -rf {} +
+	@find . -name .ruff_cache -type d -prune -exec rm -rf {} +

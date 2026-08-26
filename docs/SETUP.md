@@ -1,0 +1,162 @@
+# Development setup
+
+## Prerequisites
+
+| Tool | Version used | Notes |
+|---|---|---|
+| Python | 3.12+ (verified on 3.14.6) | backend |
+| Node.js | 20+ (verified on 26.7.0) | admin panel |
+| PostgreSQL | 18 (verified on 18.6) | database |
+| Flutter SDK | 3.24+ | mobile app only |
+
+## 1. Database
+
+Either a local PostgreSQL install or Docker works.
+
+### Option A — local PostgreSQL (macOS / Homebrew)
+
+```bash
+brew install postgresql@18
+brew services start postgresql@18
+export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
+
+psql -d postgres -c "CREATE ROLE stcl LOGIN PASSWORD 'stcl' CREATEDB;"
+createdb -O stcl stcl_dev
+```
+
+### Option B — Docker
+
+```bash
+docker compose up -d db
+```
+
+Both produce the same database (`stcl_dev`) with the same credentials, so
+`backend/api/.env` needs no changes either way.
+
+## 2. Backend
+
+```bash
+cd backend/api
+cp .env.example .env
+
+python3 -m venv .venv
+./.venv/bin/pip install -r requirements.txt
+./.venv/bin/pip install pytest pytest-django ruff   # dev tools
+
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py createsuperuser        # phone + full name + password
+./.venv/bin/python manage.py runserver
+```
+
+Then check:
+
+| URL | What it is |
+|---|---|
+| http://127.0.0.1:8000/api/v1/health/ | health + which integrations are live |
+| http://127.0.0.1:8000/api/v1/domain/ | the shared enum contract |
+| http://127.0.0.1:8000/api/docs/ | Swagger UI |
+| http://127.0.0.1:8000/django-admin/ | Django admin (all 12 entities registered) |
+
+### Backend commands
+
+```bash
+./.venv/bin/python -m pytest        # tests
+./.venv/bin/ruff check .            # lint
+./.venv/bin/ruff format .           # format
+./.venv/bin/python manage.py check  # Django system checks
+```
+
+## 3. Admin panel
+
+```bash
+cd apps/admin
+cp .env.example .env.local
+npm install
+npm run dev          # http://localhost:5173
+```
+
+> Vite binds to `localhost`. On some systems `127.0.0.1` will not resolve —
+> use `http://localhost:5173`, or `npm run dev -- --host` to bind all interfaces.
+
+### Admin commands
+
+```bash
+npm run dev          # dev server with HMR
+npm run build        # typecheck + production build
+npm run typecheck    # tsc only
+npm test             # Vitest
+npm run lint         # oxlint
+```
+
+## 4. Mobile app
+
+The Flutter SDK is required. Install it from
+https://docs.flutter.dev/get-started/install, then:
+
+```bash
+cd apps/mobile
+
+# One-time: generate the android/ and ios/ platform folders.
+# This does NOT overwrite lib/, test/, or pubspec.yaml.
+flutter create --platforms=android,ios --org dev.stcl .
+
+flutter pub get
+flutter analyze
+flutter test
+```
+
+Run it against the backend, choosing the host address for your target:
+
+```bash
+# Android emulator
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1
+
+# iOS simulator
+flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
+
+# Physical device on the same network
+flutter run --dart-define=API_BASE_URL=http://<your-LAN-ip>:8000/api/v1
+```
+
+See `apps/mobile/.env.example` for every supported define.
+
+## 5. Regenerating the shared contract
+
+After editing `packages/shared/domain.json`:
+
+```bash
+python3 scripts/gen_shared.py
+```
+
+The backend reads `domain.json` at runtime, so only the TypeScript and Dart
+mirrors need regenerating. `--check` exits non-zero when they are stale.
+
+## Environment variables
+
+Nothing secret is committed. Each app ships a `.env.example`:
+
+| File | Consumed by |
+|---|---|
+| `backend/api/.env.example` | Django (via `python-dotenv`) |
+| `apps/admin/.env.example` | Vite (`VITE_`-prefixed only) |
+| `apps/mobile/.env.example` | Flutter (`--dart-define`) |
+
+All third-party keys (`GOOGLE_MAPS_API_KEY`, `RAZORPAY_KEY_ID`,
+`RAZORPAY_KEY_SECRET`, `FCM_SERVER_KEY`) may be left blank. The backend then runs
+in demo mode and reports `"demo"` for that integration at `/api/v1/health/`.
+
+## Troubleshooting
+
+**`psql: command not found`** — add Postgres to `PATH`:
+`export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"`
+
+**Backend cannot connect to the database** — confirm the server is up with
+`pg_isready`, and that `POSTGRES_*` in `backend/api/.env` matches your setup.
+
+**Admin panel shows "Could not reach the backend"** — start Django, and check
+`VITE_API_BASE_URL` in `apps/admin/.env.local`. CORS origins are set by
+`DJANGO_CORS_ALLOWED_ORIGINS` in the backend `.env`.
+
+**Mobile app cannot reach the backend** — `localhost` on an emulator is the
+emulator, not your machine. Use `10.0.2.2` on Android, or your LAN IP on a real
+device.

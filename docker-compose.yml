@@ -1,0 +1,25 @@
+# Optional PostgreSQL for local development.
+# Use this instead of a native install:  docker compose up -d db
+#
+# Credentials match backend/api/.env.example, so no config change is needed.
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: stcl-postgres
+    environment:
+      POSTGRES_DB: stcl_dev
+      POSTGRES_USER: stcl
+      POSTGRES_PASSWORD: stcl
+    ports:
+      - "5432:5432"
+    volumes:
+      - stcl-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stcl -d stcl_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  stcl-pgdata:

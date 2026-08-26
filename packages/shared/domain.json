@@ -1,0 +1,71 @@
+{
+  "$comment": "Canonical STCL domain contract. Single source of truth for enums shared by the Django backend, the Flutter app and the React admin panel. Edit here, then run: python3 scripts/gen_shared.py",
+  "version": "0.1.0",
+  "roles": [
+    { "value": "STUDENT", "label": "Student" },
+    { "value": "DRIVER", "label": "Driver" },
+    { "value": "ADMIN", "label": "Admin" },
+    { "value": "GUARDIAN", "label": "Guardian" }
+  ],
+  "rideStates": [
+    { "value": "REQUESTED", "label": "Requested", "terminal": false },
+    { "value": "ACCEPTED", "label": "Accepted", "terminal": false },
+    { "value": "DRIVER_ARRIVING", "label": "Driver arriving", "terminal": false },
+    { "value": "IN_PROGRESS", "label": "In progress", "terminal": false },
+    { "value": "COMPLETED", "label": "Completed", "terminal": true },
+    { "value": "CANCELLED", "label": "Cancelled", "terminal": true }
+  ],
+  "rideTransitions": {
+    "REQUESTED": ["ACCEPTED", "CANCELLED"],
+    "ACCEPTED": ["DRIVER_ARRIVING", "CANCELLED"],
+    "DRIVER_ARRIVING": ["IN_PROGRESS", "CANCELLED"],
+    "IN_PROGRESS": ["COMPLETED"],
+    "COMPLETED": [],
+    "CANCELLED": []
+  },
+  "rideTypes": [
+    { "value": "IMMEDIATE", "label": "Book now" },
+    { "value": "SCHEDULED", "label": "Scheduled" },
+    { "value": "SUBSCRIPTION", "label": "Monthly subscription" }
+  ],
+  "verificationStates": [
+    { "value": "PENDING", "label": "Pending review" },
+    { "value": "VERIFIED", "label": "Verified" },
+    { "value": "REJECTED", "label": "Rejected" }
+  ],
+  "paymentStates": [
+    { "value": "PENDING", "label": "Pending" },
+    { "value": "PAID", "label": "Paid" },
+    { "value": "FAILED", "label": "Failed" },
+    { "value": "REFUNDED", "label": "Refunded" }
+  ],
+  "paymentMethods": [
+    { "value": "UPI", "label": "UPI" },
+    { "value": "CARD", "label": "Card" },
+    { "value": "WALLET", "label": "Wallet" },
+    { "value": "SUBSCRIPTION", "label": "Covered by subscription" }
+  ],
+  "subscriptionStates": [
+    { "value": "ACTIVE", "label": "Active" },
+    { "value": "EXPIRED", "label": "Expired" },
+    { "value": "CANCELLED", "label": "Cancelled" }
+  ],
+  "notificationKinds": [
+    { "value": "RIDE_UPDATE", "label": "Ride update" },
+    { "value": "PAYMENT", "label": "Payment" },
+    { "value": "VERIFICATION", "label": "Verification" },
+    { "value": "SOS", "label": "Emergency" },
+    { "value": "ANNOUNCEMENT", "label": "Announcement" }
+  ],
+  "sosStates": [
+    { "value": "TRIGGERED", "label": "Triggered" },
+    { "value": "ACKNOWLEDGED", "label": "Acknowledged" },
+    { "value": "RESOLVED", "label": "Resolved" }
+  ],
+  "complaintStates": [
+    { "value": "OPEN", "label": "Open" },
+    { "value": "IN_REVIEW", "label": "In review" },
+    { "value": "RESOLVED", "label": "Resolved" },
+    { "value": "DISMISSED", "label": "Dismissed" }
+  ]
+}
