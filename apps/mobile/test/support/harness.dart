@@ -8,19 +8,34 @@ import 'package:stcl_mobile/shared/theme.dart';
 
 import 'fake_api.dart';
 
+/// The controllers a pumped screen was given, so tests can assert on state as
+/// well as on pixels.
+typedef Controllers = ({
+  StudentRidesController student,
+  DriverRidesController driver,
+  RideTrackingController tracking,
+});
+
 /// Pump a single screen with the ride controllers wired to [fake].
-///
-/// Returns the controllers so a test can assert on state as well as pixels.
-Future<({StudentRidesController student, DriverRidesController driver})>
-    pumpScreen(
+Future<Controllers> pumpScreen(
   WidgetTester tester,
   Widget screen, {
   required FakeHttpClient fake,
+  Duration pollInterval = const Duration(seconds: 4),
 }) async {
   final client = fakeApiClient(fake);
   final repository = RidesRepository(client);
   final studentController = StudentRidesController(repository);
   final driverController = DriverRidesController(repository);
+  final trackingController = RideTrackingController(
+    repository,
+    interval: pollInterval,
+  );
+
+  // The tracking controller owns a periodic timer, and the test framework fails
+  // a test that leaves one pending. Disposing it here cancels the timer no
+  // matter which path the test took.
+  addTearDown(trackingController.dispose);
 
   await tester.pumpWidget(
     MultiProvider(
@@ -30,6 +45,7 @@ Future<({StudentRidesController student, DriverRidesController driver})>
         ChangeNotifierProvider(create: (_) => Session(client: client)),
         ChangeNotifierProvider.value(value: studentController),
         ChangeNotifierProvider.value(value: driverController),
+        ChangeNotifierProvider.value(value: trackingController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -38,7 +54,11 @@ Future<({StudentRidesController student, DriverRidesController driver})>
     ),
   );
   await settle(tester);
-  return (student: studentController, driver: driverController);
+  return (
+    student: studentController,
+    driver: driverController,
+    tracking: trackingController,
+  );
 }
 
 /// Advance frames enough for in-flight futures to complete.

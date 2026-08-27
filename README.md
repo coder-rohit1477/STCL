@@ -6,12 +6,13 @@ app for students and drivers, a Django REST backend, and a React admin panel.
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 1 — end-to-end booking flow.**
-> A student can book a ride, a driver can see and accept it, and the student sees
-> the accepted state with driver and vehicle details — through the real API and
-> database. Maps, payments, push notifications, live GPS tracking, subscriptions
-> and SOS workflows are **not built yet**.
-> See [`docs/PHASE-1.md`](docs/PHASE-1.md).
+> **Status: Phase 2 — ride lifecycle and simulated live tracking.**
+> A student books a ride; a driver accepts it and drives it through
+> `DRIVER_ARRIVING → IN_PROGRESS → COMPLETED`, with a persisted location feed the
+> student watches live. Cancellation is authorised per role and state. Google
+> Maps, real GPS, payments, push notifications, subscriptions, guardian tracking
+> and SOS are **not built yet**.
+> See [`docs/PHASE-2.md`](docs/PHASE-2.md).
 
 ## Repository layout
 
@@ -92,10 +93,20 @@ completed ride cannot be reopened.
 The implemented slice, end to end:
 
 ```
-Student books ──► Ride REQUESTED ──► Driver sees request ──► Driver accepts
-                                                                   │
-   Student re-fetches ◄── Ride ACCEPTED + driver & vehicle ◄────────┘
+REQUESTED ──► ACCEPTED ──► DRIVER_ARRIVING ──► IN_PROGRESS ──► COMPLETED
+    │             │         (+ arrived_at)
+    └─────────────┴──────────────┘ ──► CANCELLED
 ```
+
+Marking arrival stamps `arrived_at` and leaves the ride in `DRIVER_ARRIVING` —
+the contract has six states and no `ARRIVED`. Illegal transitions return **409**
+and write nothing.
+
+While a ride is under way the driver's location is persisted as
+`RideLocationPing` rows and the student app polls `GET /rides/<id>/track/`. The
+feed is a **controlled server-side simulation** in this phase, deterministic and
+clearly labelled as simulated in both apps; the real-device endpoint exists
+alongside it.
 
 Fares are **fixed**: `max(base + distance_km × per_km_rate, minimum)`, computed
 server-side from coordinates. No surge or dynamic pricing, per the SRS.
@@ -115,3 +126,4 @@ cd backend/api && ./.venv/bin/python manage.py seed_demo
 - [`docs/DEMO.md`](docs/DEMO.md) — demo accounts and the flow to show
 - [`docs/PHASE-0.md`](docs/PHASE-0.md) — foundation phase
 - [`docs/PHASE-1.md`](docs/PHASE-1.md) — booking flow phase
+- [`docs/PHASE-2.md`](docs/PHASE-2.md) — lifecycle and tracking phase

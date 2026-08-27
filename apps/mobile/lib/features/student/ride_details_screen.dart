@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/domain/generated.dart';
 import '../../shared/feedback.dart';
 import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import 'live_tracking_card.dart';
 
 /// The live view of a student's ride.
 ///
@@ -23,14 +25,78 @@ class RideDetailsScreen extends StatefulWidget {
 }
 
 class _RideDetailsScreenState extends State<RideDetailsScreen> {
+  /// Held directly rather than looked up in `dispose()`: reading an inherited
+  /// widget from a deactivated element throws, which would leave the polling
+  /// timer running after the student navigates away.
+  RideTrackingController? _tracking;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _refresh();
+      // Start the live feed. The controller polls the backend; this screen only
+      // renders what comes back.
+      _tracking?.start(widget.rideId);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tracking = context.read<RideTrackingController>();
+  }
+
+  @override
+  void dispose() {
+    // Stop polling when the student leaves — the controller outlives the screen.
+    _tracking?.stop();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
     await context.read<StudentRidesController>().refreshActiveRide();
+    if (!mounted) return;
+    await _tracking?.pollOnce();
+  }
+
+  Future<void> _confirmCancel(Ride ride) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel this ride?'),
+        content: Text(
+          ride.hasDriver
+              ? '${ride.driver!.fullName} has already been assigned. '
+                  'They will be told you cancelled.'
+              : 'We will stop looking for a driver.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep ride'),
+          ),
+          FilledButton(
+            key: const Key('confirm-student-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Cancel ride'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final controller = context.read<StudentRidesController>();
+    final ok = await controller.cancel(reason: 'Cancelled by student');
+    if (!mounted) return;
+
+    if (!ok) {
+      showSnack(context, controller.error ?? 'Could not cancel that ride.');
+      return;
+    }
+    _tracking?.stop();
+    showSnack(context, 'Your ride has been cancelled.');
   }
 
   @override
@@ -42,6 +108,13 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       appBar: AppBar(
         title: const Text('Your ride'),
         actions: [
+          if (ride != null && ride.isCancellable)
+            IconButton(
+              key: const Key('student-cancel-button'),
+              tooltip: 'Cancel ride',
+              onPressed: controller.busy ? null : () => _confirmCancel(ride),
+              icon: const Icon(Icons.cancel_outlined),
+            ),
           IconButton(
             key: const Key('refresh-ride-button'),
             tooltip: 'Refresh',
@@ -80,8 +153,18 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
 
   List<Widget> _rideBody(BuildContext context, Ride ride) {
     final theme = Theme.of(context);
+    final tracking = context.watch<RideTrackingController>();
     return [
       _StatusBanner(ride: ride),
+      if (tracking.track != null && !ride.isTerminal) ...[
+        const SizedBox(height: 12),
+        LiveTrackingCard(
+          track: tracking.track!,
+          polling: tracking.isPolling,
+          lastPolledAt: tracking.lastPolledAt,
+          onRefresh: tracking.busy ? null : tracking.pollOnce,
+        ),
+      ],
       const SizedBox(height: 16),
       Card(
         margin: EdgeInsets.zero,
@@ -145,14 +228,66 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
             ),
           ),
         ),
+      if (ride.isTerminal) ...[
+        const SizedBox(height: 12),
+        _TerminalNotice(ride: ride),
+      ],
       const SizedBox(height: 20),
       Text(
-        'Live map tracking and payment are not part of this prototype phase.',
+        'A map view and payment are not part of this prototype phase.',
         textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall
-            ?.copyWith(color: theme.colorScheme.outline),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.outline,
+        ),
       ),
     ];
+  }
+}
+
+/// What the student sees once the ride can no longer change.
+class _TerminalNotice extends StatelessWidget {
+  const _TerminalNotice({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cancelled = ride.isCancelled;
+    final byDriver = ride.cancelledByRole == Role.driver;
+
+    return Container(
+      key: const Key('student-terminal-notice'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cancelled ? scheme.errorContainer : scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            cancelled ? Icons.cancel : Icons.check_circle,
+            color:
+                cancelled ? scheme.onErrorContainer : scheme.onPrimaryContainer,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              cancelled
+                  ? byDriver
+                      ? 'Your driver cancelled this ride. You can book another.'
+                      : 'You cancelled this ride.'
+                  : 'Ride complete. No payment was taken in this prototype.',
+              style: TextStyle(
+                color: cancelled
+                    ? scheme.onErrorContainer
+                    : scheme.onPrimaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

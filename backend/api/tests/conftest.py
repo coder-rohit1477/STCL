@@ -161,3 +161,45 @@ def requested_ride(db, student, trip, api):
     from rides.models import Ride
 
     return Ride.objects.get(public_id=response.json()["id"])
+
+
+# --- Phase 2 lifecycle fixtures -------------------------------------------
+#
+# Each builds on the previous one through the real service functions, so a
+# fixture can never place a ride in a state the state machine forbids.
+
+
+@pytest.fixture
+def accepted_ride(db, requested_ride, verified_online_driver, vehicle):
+    from rides import services
+
+    return services.accept_ride(
+        ride_id=requested_ride.pk, driver=verified_online_driver.driver_profile
+    )
+
+
+@pytest.fixture
+def arriving_ride(db, accepted_ride, verified_online_driver):
+    from rides import services
+
+    return services.mark_arriving(
+        ride_id=accepted_ride.pk, driver=verified_online_driver.driver_profile
+    )
+
+
+@pytest.fixture
+def in_progress_ride(db, arriving_ride, verified_online_driver):
+    from rides import services
+
+    return services.start_trip(
+        ride_id=arriving_ride.pk, driver=verified_online_driver.driver_profile
+    )
+
+
+@pytest.fixture
+def completed_ride(db, in_progress_ride, verified_online_driver):
+    from rides import services
+
+    return services.complete_trip(
+        ride_id=in_progress_ride.pk, driver=verified_online_driver.driver_profile
+    )

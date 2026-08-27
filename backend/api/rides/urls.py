@@ -7,22 +7,30 @@ call belongs to is obvious from the URL.
 from django.urls import path
 
 from rides.views import (
+    CancelRideView,
     DriverAcceptRideView,
     DriverActiveRidesView,
     DriverAvailabilityView,
     DriverAvailableRidesView,
+    DriverCompleteTripView,
+    DriverLocationView,
+    DriverMarkArrivedView,
+    DriverMarkArrivingView,
+    DriverSimulateLocationView,
+    DriverStartTripView,
     FareQuoteView,
     RideDetailView,
+    RideTrackView,
     StudentActiveRideView,
     StudentRideListCreateView,
 )
 
 urlpatterns = [
-    # Student
+    # --- Student ---------------------------------------------------------
     path("rides/", StudentRideListCreateView.as_view(), name="ride-list-create"),
     path("rides/quote/", FareQuoteView.as_view(), name="ride-quote"),
     path("rides/active/", StudentActiveRideView.as_view(), name="ride-active"),
-    # Driver
+    # --- Driver: availability and dispatch -------------------------------
     path(
         "driver/availability/",
         DriverAvailabilityView.as_view(),
@@ -43,6 +51,40 @@ urlpatterns = [
         DriverAcceptRideView.as_view(),
         name="driver-accept-ride",
     ),
-    # Shared — must come after the more specific /rides/ paths above.
+    # --- Driver: ride lifecycle ------------------------------------------
+    path(
+        "driver/rides/<uuid:public_id>/arriving/",
+        DriverMarkArrivingView.as_view(),
+        name="driver-mark-arriving",
+    ),
+    path(
+        "driver/rides/<uuid:public_id>/arrived/",
+        DriverMarkArrivedView.as_view(),
+        name="driver-mark-arrived",
+    ),
+    path(
+        "driver/rides/<uuid:public_id>/start/",
+        DriverStartTripView.as_view(),
+        name="driver-start-trip",
+    ),
+    path(
+        "driver/rides/<uuid:public_id>/complete/",
+        DriverCompleteTripView.as_view(),
+        name="driver-complete-trip",
+    ),
+    # --- Driver: location reporting --------------------------------------
+    path(
+        "driver/rides/<uuid:public_id>/location/",
+        DriverLocationView.as_view(),
+        name="driver-report-location",
+    ),
+    path(
+        "driver/rides/<uuid:public_id>/location/simulate/",
+        DriverSimulateLocationView.as_view(),
+        name="driver-simulate-location",
+    ),
+    # --- Shared: must come after the more specific /rides/ paths above ---
+    path("rides/<uuid:public_id>/cancel/", CancelRideView.as_view(), name="ride-cancel"),
+    path("rides/<uuid:public_id>/track/", RideTrackView.as_view(), name="ride-track"),
     path("rides/<uuid:public_id>/", RideDetailView.as_view(), name="ride-detail"),
 ]

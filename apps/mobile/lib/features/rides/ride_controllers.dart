@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/api/api_client.dart';
@@ -6,6 +8,7 @@ import 'models/driver_availability.dart';
 import 'models/fare_quote.dart';
 import 'models/place.dart';
 import 'models/ride.dart';
+import 'models/ride_track.dart';
 import 'rides_repository.dart';
 
 /// Turns any thrown error into a message safe to show a user.
@@ -112,6 +115,22 @@ class StudentRidesController extends LoadingController {
     notifyListeners();
     return created;
   }
+
+  /// Cancel the active ride. The backend decides whether it is allowed.
+  Future<bool> cancel({String reason = ''}) async {
+    final ride = _activeRide;
+    if (ride == null) return false;
+
+    final ok = await guard(() async {
+      final cancelled = await _repository.cancelRide(ride.id, reason: reason);
+      _activeRide = cancelled;
+      _history = [
+        for (final entry in _history)
+          if (entry.id == cancelled.id) cancelled else entry,
+      ];
+    });
+    return ok;
+  }
 }
 
 /// Driver-side state: availability, the open request queue, and active rides.
@@ -160,5 +179,129 @@ class DriverRidesController extends LoadingController {
       _requests = await _repository.availableRequests();
     });
     return ok ? accepted : null;
+  }
+
+  // ----------------------------------------------------- ride lifecycle
+  //
+  // Each action calls the backend and returns the ride the backend produced.
+  // The screen renders that, so what is on the driver's phone is always what is
+  // in the database — no optimistic state changes.
+
+  Future<Ride?> _act(
+    String rideId,
+    Future<Ride> Function(String id) action,
+  ) async {
+    Ride? updated;
+    final ok = await guard(() async {
+      updated = await action(rideId);
+      _activeRides = await _repository.myActiveRides();
+    });
+    return ok ? updated : null;
+  }
+
+  Future<Ride?> markArriving(String rideId) =>
+      _act(rideId, _repository.markArriving);
+
+  Future<Ride?> markArrived(String rideId) =>
+      _act(rideId, _repository.markArrived);
+
+  Future<Ride?> startTrip(String rideId) => _act(rideId, _repository.startTrip);
+
+  Future<Ride?> completeTrip(String rideId) =>
+      _act(rideId, _repository.completeTrip);
+
+  Future<Ride?> cancelRide(String rideId, {String reason = ''}) => _act(
+        rideId,
+        (id) => _repository.cancelRide(id, reason: reason),
+      );
+
+  // ---------------------------------------------------- simulated feed
+
+  LocationPing? _lastPing;
+
+  /// The most recent point this driver's device pushed, for display.
+  LocationPing? get lastPing => _lastPing;
+
+  /// Advance the server-side simulated location by one step.
+  Future<LocationPing?> simulateLocation(String rideId) async {
+    LocationPing? ping;
+    final ok = await guard(() async {
+      ping = await _repository.simulateLocation(rideId);
+      _lastPing = ping;
+    });
+    return ok ? ping : null;
+  }
+}
+
+/// Polls one ride's live tracking feed for the student.
+///
+/// The driver's position and the ride's state both come from
+/// `GET /rides/<id>/track/` — this class only decides *when* to ask. It never
+/// advances a ride or moves a marker on its own.
+class RideTrackingController extends LoadingController {
+  RideTrackingController(
+    this._repository, {
+    Duration interval = const Duration(seconds: 4),
+  }) : _interval = interval;
+
+  final RidesRepository _repository;
+  final Duration _interval;
+
+  Timer? _timer;
+  String? _rideId;
+  RideTrack? _track;
+  DateTime? _lastPolledAt;
+  bool _disposed = false;
+
+  RideTrack? get track => _track;
+  bool get isPolling => _timer?.isActive ?? false;
+  DateTime? get lastPolledAt => _lastPolledAt;
+
+  /// Begin polling [rideId]. Safe to call again with the same id.
+  void start(String rideId) {
+    if (_rideId == rideId && isPolling) return;
+    _rideId = rideId;
+    _track = null;
+    unawaited(pollOnce());
+    _restartTimer();
+  }
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(_interval, (_) => unawaited(pollOnce()));
+  }
+
+  /// Fetch once. Exposed so a pull-to-refresh — and a test — can be explicit.
+  Future<bool> pollOnce() async {
+    final rideId = _rideId;
+    if (rideId == null || _disposed) return false;
+
+    final ok = await guard(() async {
+      _track = await _repository.track(rideId);
+      _lastPolledAt = DateTime.now();
+    });
+
+    // Once the ride is finished there is nothing left to watch.
+    if (_track?.isFinished ?? false) stop();
+    return ok;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stop();
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    // A poll can land after the screen is gone; do not shout into the void.
+    if (_disposed) return;
+    super.notifyListeners();
   }
 }

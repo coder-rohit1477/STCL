@@ -17,16 +17,20 @@ from rest_framework.views import APIView
 
 from core import domain
 from core.permissions import IsDriver, IsStudent, IsVerifiedDriver
-from rides import services
+from rides import services, tracking
 from rides.models import Ride
 from rides.serializers import (
+    CancelRideSerializer,
     DriverAvailabilitySerializer,
     DriverAvailabilityStateSerializer,
     FareQuoteRequestSerializer,
     FareQuoteSerializer,
+    LocationInputSerializer,
+    LocationPingSerializer,
     RideCreateSerializer,
     RideRequestSerializer,
     RideSerializer,
+    RideTrackSerializer,
     quote_payload,
 )
 
@@ -269,3 +273,185 @@ class RideDetailView(APIView):
         if is_open_request and driver.can_accept_rides:
             return Response(RideRequestSerializer(ride).data)
         raise NotFound("No such ride.")
+
+
+# ------------------------------------------------- Phase 2: ride lifecycle
+
+
+class _DriverRideActionView(APIView):
+    """Base for the driver's lifecycle actions on a ride assigned to them.
+
+    Subclasses name a `service` callable. Ownership, state validity and
+    concurrency are all enforced inside that service under a row lock, so this
+    layer only resolves the ride and shapes the response.
+    """
+
+    permission_classes = [IsVerifiedDriver]
+    service = None
+    summary = ""
+
+    @extend_schema(request=None, responses={200: RideRequestSerializer})
+    def post(self, request, public_id):
+        driver = _driver_profile(request)
+        ride = get_object_or_404(Ride, public_id=public_id)
+        updated = type(self).service(ride_id=ride.pk, driver=driver)
+        return Response(RideRequestSerializer(updated).data)
+
+
+class DriverMarkArrivingView(_DriverRideActionView):
+    """ACCEPTED -> DRIVER_ARRIVING. The driver has set off."""
+
+    service = staticmethod(services.mark_arriving)
+
+
+class DriverMarkArrivedView(_DriverRideActionView):
+    """Stamp `arrived_at`. State stays DRIVER_ARRIVING — see services.mark_arrived."""
+
+    service = staticmethod(services.mark_arrived)
+
+
+class DriverStartTripView(_DriverRideActionView):
+    """DRIVER_ARRIVING -> IN_PROGRESS. The student is on board."""
+
+    service = staticmethod(services.start_trip)
+
+
+class DriverCompleteTripView(_DriverRideActionView):
+    """IN_PROGRESS -> COMPLETED. The destination has been reached."""
+
+    service = staticmethod(services.complete_trip)
+
+
+class CancelRideView(APIView):
+    """Cancel a ride, as either its student or its assigned driver.
+
+    One endpoint for both roles: the rules differ (a driver cannot cancel an
+    unassigned request, and nobody can cancel a trip already under way) and
+    `services.cancel_ride` applies the right set for the caller.
+    """
+
+    permission_classes = [IsStudent | IsDriver]
+
+    @extend_schema(
+        request=CancelRideSerializer,
+        responses={200: RideSerializer},
+        summary="Cancel a ride",
+    )
+    def post(self, request, public_id):
+        serializer = CancelRideSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ride = get_object_or_404(Ride, public_id=public_id)
+        cancelled = services.cancel_ride(
+            ride_id=ride.pk,
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        # Each side reads the shape it is entitled to.
+        if request.user.is_student:
+            return Response(RideSerializer(cancelled).data)
+        return Response(RideRequestSerializer(cancelled).data)
+
+
+# ----------------------------------------------------- Phase 2: tracking
+
+
+class DriverLocationView(APIView):
+    """A driver device reporting its position for the assigned ride."""
+
+    permission_classes = [IsVerifiedDriver]
+
+    @extend_schema(
+        request=LocationInputSerializer,
+        responses={201: LocationPingSerializer},
+        summary="Report driver location",
+    )
+    def post(self, request, public_id):
+        serializer = LocationInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        driver = _driver_profile(request)
+        ride = get_object_or_404(Ride, public_id=public_id)
+
+        ping = services.record_location(
+            ride_id=ride.pk,
+            driver=driver,
+            latitude=serializer.validated_data["latitude"],
+            longitude=serializer.validated_data["longitude"],
+            is_simulated=False,
+        )
+        return Response(LocationPingSerializer(ping).data, status=status.HTTP_201_CREATED)
+
+
+class DriverSimulateLocationView(APIView):
+    """Advance the controlled simulated location feed by one step.
+
+    Exists so the prototype can demonstrate live tracking without a physical
+    device driving around Jaipur. The point is computed server-side from the
+    ride's route and persisted as a normal ping — the student app cannot tell a
+    simulated sample from a real one, and no progression is invented on any
+    client.
+    """
+
+    permission_classes = [IsVerifiedDriver]
+
+    @extend_schema(
+        request=None,
+        responses={201: LocationPingSerializer},
+        summary="Advance the simulated driver location",
+    )
+    def post(self, request, public_id):
+        driver = _driver_profile(request)
+        ride = get_object_or_404(Ride, public_id=public_id)
+        ping = services.simulate_next_location(ride_id=ride.pk, driver=driver)
+        return Response(LocationPingSerializer(ping).data, status=status.HTTP_201_CREATED)
+
+
+class RideTrackView(APIView):
+    """Live tracking for one ride: current state plus the driver's location.
+
+    Polled by the student app while a ride is under way, and readable by the
+    assigned driver. This is the single source of truth for "where is my
+    driver" — the answer always comes from persisted pings.
+    """
+
+    permission_classes = [IsStudent | IsDriver]
+
+    @extend_schema(responses={200: RideTrackSerializer}, summary="Track a ride")
+    def get(self, request, public_id):
+        ride = get_object_or_404(
+            Ride.objects.select_related("student", "driver"), public_id=public_id
+        )
+        user = request.user
+
+        if user.is_student:
+            student = getattr(user, "student_profile", None)
+            if student is None or ride.student_id != student.pk:
+                raise NotFound("No such ride.")
+        else:
+            driver = getattr(user, "driver_profile", None)
+            if driver is None or ride.driver_id != driver.pk:
+                raise NotFound("No such ride.")
+
+        latest = services.latest_location(ride)
+        trail = services.location_trail(ride)
+        leg = tracking.leg_for_state(ride.state)
+        steps = services.simulated_steps_on_current_leg(ride)
+
+        remaining = None
+        if latest is not None and leg is not None:
+            _, leg_end = tracking.leg_endpoints(ride)
+            remaining = tracking.distance_km((latest.latitude, latest.longitude), leg_end)
+
+        payload = {
+            "ride_id": ride.public_id,
+            "state": ride.state,
+            "state_label": dict(domain.RIDE_STATE_CHOICES).get(ride.state, ride.state),
+            "has_arrived": ride.has_arrived,
+            "is_trackable": ride.is_trackable,
+            "leg": leg,
+            "leg_progress": tracking.leg_progress(ride, steps),
+            "latest": LocationPingSerializer(latest).data if latest else None,
+            "trail": LocationPingSerializer(trail, many=True).data,
+            "distance_remaining_km": remaining,
+            "updated_at": ride.updated_at,
+        }
+        return Response(RideTrackSerializer(payload).data)

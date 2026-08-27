@@ -33,6 +33,9 @@ class StclApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => DriverRidesController(repository),
         ),
+        ChangeNotifierProvider(
+          create: (_) => RideTrackingController(repository),
+        ),
       ],
       child: MaterialApp(
         title: 'STCL',

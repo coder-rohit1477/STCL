@@ -43,6 +43,37 @@ class FakeHttpClient extends http.BaseClient {
     on('GET', '/driver/rides/active/', body: activeRides);
   }
 
+  /// Register a tracking response for a ride.
+  void stubTrack(
+    String rideId, {
+    String state = 'DRIVER_ARRIVING',
+    String stateLabel = 'Driver arriving',
+    String? leg = 'APPROACH',
+    double legProgress = 0.375,
+    bool hasArrived = false,
+    bool isTrackable = true,
+    List<Map<String, dynamic>> trail = const [],
+    String? distanceRemainingKm = '1.25',
+  }) {
+    on(
+      'GET',
+      '/rides/$rideId/track/',
+      body: {
+        'ride_id': rideId,
+        'state': state,
+        'state_label': stateLabel,
+        'has_arrived': hasArrived,
+        'is_trackable': isTrackable,
+        'leg': leg,
+        'leg_progress': legProgress,
+        'latest': trail.isEmpty ? null : trail.last,
+        'trail': trail,
+        'distance_remaining_km': trail.isEmpty ? null : distanceRemainingKm,
+        'updated_at': '2026-08-27T12:00:00Z',
+      },
+    );
+  }
+
   /// Convenience: register the full set a student dashboard needs.
   void stubStudent({
     Map<String, dynamic>? activeRide,
@@ -117,8 +148,16 @@ Map<String, dynamic> rideJson({
   Map<String, dynamic>? student,
   String? scheduledFor,
   List<String> allowedTransitions = const ['ACCEPTED', 'CANCELLED'],
+  bool hasArrived = false,
+  bool isTrackable = false,
+  String? cancelledByRole,
 }) {
   const created = '2026-08-26T12:00:00Z';
+  const stamp = '2026-08-26T12:05:00Z';
+
+  /// Lifecycle timestamps are filled in for every step the ride has passed, so
+  /// a fixture in a later state looks like a real one.
+  bool reached(List<String> states) => states.contains(state);
   return {
     'id': id,
     'state': state,
@@ -138,9 +177,26 @@ Map<String, dynamic> rideJson({
     'vehicle': vehicle,
     'student': student,
     'allowed_transitions': allowedTransitions,
-    'accepted_at': state == 'ACCEPTED' ? '2026-08-26T12:05:00Z' : null,
-    'cancelled_at': null,
+    'has_arrived': hasArrived,
+    'is_trackable': isTrackable,
+    'accepted_at': reached([
+      'ACCEPTED',
+      'DRIVER_ARRIVING',
+      'IN_PROGRESS',
+      'COMPLETED',
+      'CANCELLED',
+    ])
+        ? stamp
+        : null,
+    'arriving_at':
+        reached(['DRIVER_ARRIVING', 'IN_PROGRESS', 'COMPLETED']) ? stamp : null,
+    'arrived_at':
+        hasArrived || reached(['IN_PROGRESS', 'COMPLETED']) ? stamp : null,
+    'started_at': reached(['IN_PROGRESS', 'COMPLETED']) ? stamp : null,
+    'completed_at': state == 'COMPLETED' ? stamp : null,
+    'cancelled_at': state == 'CANCELLED' ? stamp : null,
     'cancellation_reason': '',
+    'cancelled_by_role': cancelledByRole,
     'created_at': created,
     'updated_at': created,
   };
@@ -164,6 +220,20 @@ const studentJson = {
   'full_name': 'Sarah Sharma',
   'university_id': 'MUJ2427010101',
 };
+
+/// A location ping payload, shaped like the backend's serializer.
+Map<String, dynamic> pingJson({
+  String latitude = '26.840000',
+  String longitude = '75.560000',
+  String recordedAt = '2026-08-27T12:00:00Z',
+  bool isSimulated = true,
+}) =>
+    {
+      'latitude': latitude,
+      'longitude': longitude,
+      'recorded_at': recordedAt,
+      'is_simulated': isSimulated,
+    };
 
 const quoteJson = {
   'distance_km': '19.09',

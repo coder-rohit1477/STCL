@@ -84,6 +84,15 @@ class Ride {
     this.vehicle,
     this.student,
     this.acceptedAt,
+    this.arrivingAt,
+    this.arrivedAt,
+    this.startedAt,
+    this.completedAt,
+    this.cancelledAt,
+    this.cancellationReason = '',
+    this.cancelledByRole,
+    this.hasArrived = false,
+    this.isTrackable = false,
     this.allowedTransitions = const [],
   });
 
@@ -112,14 +121,26 @@ class Ride {
           vehicleJson == null ? null : VehicleSummary.fromJson(vehicleJson),
       student:
           studentJson == null ? null : StudentSummary.fromJson(studentJson),
-      acceptedAt: json['accepted_at'] == null
+      acceptedAt: _time(json['accepted_at']),
+      arrivingAt: _time(json['arriving_at']),
+      arrivedAt: _time(json['arrived_at']),
+      startedAt: _time(json['started_at']),
+      completedAt: _time(json['completed_at']),
+      cancelledAt: _time(json['cancelled_at']),
+      cancellationReason: json['cancellation_reason'] as String? ?? '',
+      cancelledByRole: json['cancelled_by_role'] == null
           ? null
-          : DateTime.parse(json['accepted_at'] as String).toLocal(),
+          : Role.fromWire(json['cancelled_by_role'] as String),
+      hasArrived: json['has_arrived'] as bool? ?? false,
+      isTrackable: json['is_trackable'] as bool? ?? false,
       allowedTransitions: (json['allowed_transitions'] as List<dynamic>? ?? [])
           .map((value) => RideState.fromWire(value as String))
           .toList(),
     );
   }
+
+  static DateTime? _time(Object? value) =>
+      value == null ? null : DateTime.parse(value as String).toLocal();
 
   final String id;
   final RideState state;
@@ -136,6 +157,21 @@ class Ride {
   final VehicleSummary? vehicle;
   final StudentSummary? student;
   final DateTime? acceptedAt;
+  final DateTime? arrivingAt;
+  final DateTime? arrivedAt;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+  final DateTime? cancelledAt;
+  final String cancellationReason;
+  final Role? cancelledByRole;
+
+  /// Driver is waiting at the pickup point — a milestone inside DRIVER_ARRIVING,
+  /// not a state of its own.
+  final bool hasArrived;
+
+  /// True while live driver location is meaningful (server's judgement).
+  final bool isTrackable;
+
   final List<RideState> allowedTransitions;
 
   bool get isScheduled => rideType == RideType.scheduled;
@@ -144,4 +180,13 @@ class Ride {
 
   /// True once a driver has been assigned.
   bool get hasDriver => driver != null;
+
+  bool get isCancelled => state == RideState.cancelled;
+
+  /// Whether the server says this transition is currently legal.
+  bool allows(RideState target) => allowedTransitions.contains(target);
+
+  /// Can the viewing side cancel? The server decides for real; this only keeps
+  /// a doomed button off the screen.
+  bool get isCancellable => allows(RideState.cancelled);
 }

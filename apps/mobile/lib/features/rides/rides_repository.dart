@@ -4,6 +4,7 @@ import 'models/driver_availability.dart';
 import 'models/fare_quote.dart';
 import 'models/place.dart';
 import 'models/ride.dart';
+import 'models/ride_track.dart';
 
 /// Every ride-related backend call, in one place.
 ///
@@ -110,4 +111,57 @@ class RidesRepository {
     final json = await _client.post('/driver/requests/$id/accept/');
     return Ride.fromJson(json);
   }
+
+  // ----------------------------------------------------- ride lifecycle
+
+  /// ACCEPTED -> DRIVER_ARRIVING. The driver has set off.
+  Future<Ride> markArriving(String id) async =>
+      Ride.fromJson(await _client.post('/driver/rides/$id/arriving/'));
+
+  /// Stamp arrival at the pickup point. State stays DRIVER_ARRIVING.
+  Future<Ride> markArrived(String id) async =>
+      Ride.fromJson(await _client.post('/driver/rides/$id/arrived/'));
+
+  /// DRIVER_ARRIVING -> IN_PROGRESS. The student is on board.
+  Future<Ride> startTrip(String id) async =>
+      Ride.fromJson(await _client.post('/driver/rides/$id/start/'));
+
+  /// IN_PROGRESS -> COMPLETED. The destination has been reached.
+  Future<Ride> completeTrip(String id) async =>
+      Ride.fromJson(await _client.post('/driver/rides/$id/complete/'));
+
+  /// Cancel as either the student or the assigned driver — the backend applies
+  /// the rules for whichever role is calling.
+  Future<Ride> cancelRide(String id, {String reason = ''}) async =>
+      Ride.fromJson(
+        await _client.post('/rides/$id/cancel/', {'reason': reason}),
+      );
+
+  // ---------------------------------------------------------- tracking
+
+  /// Report this device's real position for an assigned ride.
+  Future<LocationPing> reportLocation(
+    String id, {
+    required String latitude,
+    required String longitude,
+  }) async =>
+      LocationPing.fromJson(
+        await _client.post('/driver/rides/$id/location/', {
+          'latitude': latitude,
+          'longitude': longitude,
+        }),
+      );
+
+  /// Advance the controlled simulated feed one step, server-side.
+  ///
+  /// The next point is computed and persisted by the backend, so nothing about
+  /// the driver's progress is invented on the device.
+  Future<LocationPing> simulateLocation(String id) async =>
+      LocationPing.fromJson(
+        await _client.post('/driver/rides/$id/location/simulate/'),
+      );
+
+  /// Current state plus the driver's latest persisted location.
+  Future<RideTrack> track(String id) async =>
+      RideTrack.fromJson(await _client.get('/rides/$id/track/'));
 }

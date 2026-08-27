@@ -23,6 +23,8 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | GET | `/rides/` | My rides, newest first (ride history) |
 | GET | `/rides/active/` | My current in-flight ride, or 404 |
 | GET | `/rides/<id>/` | One of my rides |
+| GET | `/rides/<id>/track/` | Live state + driver location |
+| POST | `/rides/<id>/cancel/` | Cancel my ride |
 
 ## Driver
 
@@ -34,6 +36,13 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | GET | `/rides/<id>/` | One open request, or a ride assigned to me |
 | POST | `/driver/requests/<id>/accept/` | Accept: `REQUESTED → ACCEPTED` |
 | GET | `/driver/rides/active/` | Rides assigned to me, still in flight |
+| POST | `/driver/rides/<id>/arriving/` | `ACCEPTED → DRIVER_ARRIVING` |
+| POST | `/driver/rides/<id>/arrived/` | Stamp `arrived_at` (state unchanged) |
+| POST | `/driver/rides/<id>/start/` | `DRIVER_ARRIVING → IN_PROGRESS` |
+| POST | `/driver/rides/<id>/complete/` | `IN_PROGRESS → COMPLETED` |
+| POST | `/driver/rides/<id>/location/` | Report a real device location |
+| POST | `/driver/rides/<id>/location/simulate/` | Advance the simulated feed |
+| POST | `/rides/<id>/cancel/` | Cancel a ride assigned to me |
 
 ## Service
 
@@ -193,8 +202,84 @@ Non-field and permission errors:
 The mobile client maps these to user-facing sentences in
 `ApiException.userMessage` and never shows a stack trace.
 
+## Ride lifecycle
+
+```
+REQUESTED ──► ACCEPTED ──► DRIVER_ARRIVING ──► IN_PROGRESS ──► COMPLETED
+    │             │         (+ arrived_at)
+    └─────────────┴──────────────┘ ──► CANCELLED
+```
+
+`arrived_at` is a **milestone, not a state**: marking arrival stamps the
+timestamp and leaves the ride in `DRIVER_ARRIVING`. The contract has six states
+and no `ARRIVED`. Starting the trip does not require it.
+
+Each action returns the updated ride. An illegal move returns **409** and writes
+nothing.
+
+### Cancellation
+
+| Actor | May cancel from |
+|---|---|
+| Student (own ride) | `REQUESTED`, `ACCEPTED`, `DRIVER_ARRIVING` |
+| Driver (assigned ride) | `ACCEPTED`, `DRIVER_ARRIVING` |
+
+`IN_PROGRESS -> CANCELLED` does not exist in the contract, so a trip under way
+must be completed. A driver cannot cancel an unassigned `REQUESTED` ride, and
+anyone not party to a ride gets **404**. `cancelled_by` records the actor and the
+other party is notified.
+
+Body is optional: `{"reason": "Changed plans"}`.
+
+## Tracking
+
+`GET /rides/<id>/track/` — readable by the ride's student and its assigned
+driver, 404 for anyone else:
+
+```json
+{
+  "ride_id": "df41d0bc-...",
+  "state": "DRIVER_ARRIVING",
+  "state_label": "Driver arriving",
+  "has_arrived": false,
+  "is_trackable": true,
+  "leg": "APPROACH",
+  "leg_progress": 0.375,
+  "latest": {
+    "latitude": "26.837874",
+    "longitude": "75.551180",
+    "recorded_at": "2026-08-27T16:12:10Z",
+    "is_simulated": true
+  },
+  "trail": [],
+  "distance_remaining_km": "1.50",
+  "updated_at": "2026-08-27T16:12:10Z"
+}
+```
+
+`leg` is `APPROACH` during `DRIVER_ARRIVING`, `TRIP` during `IN_PROGRESS`, and
+null otherwise. `trail` is oldest-first so a path can be drawn. The trail is kept
+after completion as history; `is_trackable` goes false.
+
+### Two location feeds, one table
+
+| Endpoint | `is_simulated` | Purpose |
+|---|---|---|
+| `POST /driver/rides/<id>/location/` | `false` | a real device reporting GPS |
+| `POST /driver/rides/<id>/location/simulate/` | `true` | controlled demo feed |
+
+The simulated feed computes the next point **server-side** from the ride's route
+and the number of simulated pings on the current leg, then persists it. It is
+deterministic: the same ride from the same state produces the same sequence every
+run. Both feeds write the same row shape, so a client cannot tell them apart
+beyond the flag.
+
+Location is refused (400) outside `DRIVER_ARRIVING` and `IN_PROGRESS`.
+
 ## Notifications
 
-Creating and accepting a ride each write a `Notification` row for the student.
-**No push is sent** — `pushed_at` stays null until Firebase Cloud Messaging is
-integrated in a later phase. Clients observe state changes by re-fetching.
+Every lifecycle step writes a `Notification` row for the student — six per
+completed ride (requested, driver assigned, on the way, arrived, started,
+complete) — and a cancellation notifies the other party. **No push is sent**:
+`pushed_at` stays null until Firebase Cloud Messaging is integrated in a later
+phase. Clients observe state changes by polling.

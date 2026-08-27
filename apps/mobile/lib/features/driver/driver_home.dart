@@ -8,6 +8,7 @@ import '../../shared/trip_route.dart';
 import '../auth/session.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import 'driver_active_ride_screen.dart';
 import 'ride_request_details_screen.dart';
 import 'ride_requests_screen.dart';
 
@@ -82,7 +83,7 @@ class _DriverHomeState extends State<DriverHome> {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _DriverRideCard(
                   ride: ride,
-                  onTap: () => _open(RideRequestDetailsScreen(ride: ride)),
+                  onTap: () => _open(DriverActiveRideScreen(ride: ride)),
                 ),
               ),
             const SizedBox(height: 16),

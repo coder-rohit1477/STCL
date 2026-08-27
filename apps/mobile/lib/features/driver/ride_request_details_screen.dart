@@ -8,6 +8,7 @@ import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import 'driver_active_ride_screen.dart';
 
 /// One ride request in full, with the Accept action.
 ///
@@ -39,6 +40,12 @@ class _RideRequestDetailsScreenState extends State<RideRequestDetailsScreen> {
     }
     setState(() => _ride = accepted);
     showSnack(context, 'Ride accepted — the student has been notified.');
+    // Hand the driver straight to the lifecycle controls.
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => DriverActiveRideScreen(ride: accepted),
+      ),
+    );
   }
 
   @override

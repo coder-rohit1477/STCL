@@ -1,0 +1,219 @@
+import 'package:flutter/material.dart';
+
+import '../../shared/formatting.dart';
+import '../rides/models/ride_track.dart';
+
+/// The student's live view of where their driver is.
+///
+/// There is no map in this phase, so the driver's position is shown as
+/// coordinates, a progress bar along the current leg, and the distance still to
+/// go. Every value here came from a poll of `GET /rides/<id>/track/` — the card
+/// never animates a driver forward on its own.
+class LiveTrackingCard extends StatelessWidget {
+  const LiveTrackingCard({
+    required this.track,
+    required this.polling,
+    required this.lastPolledAt,
+    this.onRefresh,
+    super.key,
+  });
+
+  final RideTrack track;
+  final bool polling;
+  final DateTime? lastPolledAt;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Card(
+      key: const Key('live-tracking-card'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.my_location, size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  track.leg?.label ?? 'Live tracking',
+                  key: const Key('tracking-leg-label'),
+                  style: theme.textTheme.titleSmall,
+                ),
+                const Spacer(),
+                _LiveDot(polling: polling),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (!track.isTrackable)
+              Text(
+                'Tracking starts once your driver sets off.',
+                key: const Key('tracking-not-started'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.outline,
+                ),
+              )
+            else if (!track.hasLocation)
+              Text(
+                'Waiting for your driver’s first location update…',
+                key: const Key('tracking-awaiting-location'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.outline,
+                ),
+              )
+            else
+              ..._locationBody(theme, scheme),
+            if (lastPolledAt != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text(
+                    'Updated ${clockTime(lastPolledAt!)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.outline,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (onRefresh != null)
+                    TextButton(
+                      key: const Key('tracking-refresh-button'),
+                      onPressed: onRefresh,
+                      child: const Text('Refresh'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _locationBody(ThemeData theme, ColorScheme scheme) {
+    final latest = track.latest!;
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'DRIVER POSITION',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.outline,
+                  ),
+                ),
+                Text(
+                  latest.coordinates,
+                  key: const Key('driver-coordinates'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontFeatures: const [],
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (track.distanceRemainingKm != null)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  'TO GO',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.outline,
+                  ),
+                ),
+                Text(
+                  '${track.distanceRemainingKm} km',
+                  key: const Key('distance-remaining'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.primary,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: LinearProgressIndicator(
+          key: const Key('leg-progress-bar'),
+          value: track.legProgress,
+          minHeight: 8,
+          backgroundColor: scheme.surfaceContainerHighest,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Text(
+            track.leg == TrackLeg.approach ? 'Heading to you' : 'Pickup',
+            style: theme.textTheme.labelSmall?.copyWith(color: scheme.outline),
+          ),
+          const Spacer(),
+          Text(
+            track.leg == TrackLeg.approach ? 'Pickup' : 'Destination',
+            style: theme.textTheme.labelSmall?.copyWith(color: scheme.outline),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        '${track.trail.length} '
+        '${track.trail.length == 1 ? 'update' : 'updates'} received',
+        key: const Key('trail-count'),
+        style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
+      ),
+      if (latest.isSimulated)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Location feed is simulated in this prototype.',
+            key: const Key('simulated-notice'),
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
+          ),
+        ),
+    ];
+  }
+}
+
+/// A small pulse showing whether the app is actively polling.
+class _LiveDot extends StatelessWidget {
+  const _LiveDot({required this.polling});
+
+  final bool polling;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: polling ? scheme.primary : scheme.outlineVariant,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          polling ? 'Live' : 'Paused',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: scheme.outline,
+              ),
+        ),
+      ],
+    );
+  }
+}

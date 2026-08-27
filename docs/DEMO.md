@@ -1,6 +1,7 @@
 # Demo guide
 
-Development accounts and the exact sequence to show the Phase 1 booking flow.
+Development accounts and the exact sequence to show the booking flow, the ride
+lifecycle and live tracking.
 
 ## Seeding
 
@@ -57,6 +58,48 @@ Run the backend (`make backend`) and the app (`cd apps/mobile && flutter run`).
 Pull to refresh at step 11 to make the point that the state came from the
 database, not from app memory.
 
+### The ride lifecycle and live tracking (Phase 2)
+
+Best shown with two devices, or by switching accounts between steps.
+
+**Driver side** — the active ride screen offers exactly one action at a time:
+
+13. Tap **I'm on my way** → the ride becomes `DRIVER_ARRIVING`.
+14. Press **Send next location** a few times. Each press asks the *server* for
+    the next point on the route and stores it.
+15. Tap **I've arrived** → `arrived_at` is stamped; the chip reads
+    **Waiting at pickup**. The state is still `DRIVER_ARRIVING`.
+16. Tap **Start trip** → `IN_PROGRESS`. Send a few more locations: the feed now
+    runs pickup → destination.
+17. Tap **Complete trip** → `COMPLETED`. The action button disappears.
+
+**Student side** — while the ride is under way the details screen polls every
+4 seconds and shows the driver's changing position, the leg progress bar and the
+distance still to go. Scroll to the timeline on the driver screen to show the
+backend timestamps for every step.
+
+### Hands-free: drive a whole ride from the terminal
+
+```bash
+cd backend/api
+# Walk the newest open ride to COMPLETED, pausing 2s between location pings
+./.venv/bin/python manage.py simulate_ride --latest --delay 2
+
+# Or stop part-way to inspect a mid-flight state
+./.venv/bin/python manage.py simulate_ride --latest --until IN_PROGRESS
+```
+
+Leave the student app open on the ride while this runs — the position and state
+update on their own, because both are being read from the database.
+
+### Cancellation
+
+- **Student** can cancel from `REQUESTED`, `ACCEPTED` or `DRIVER_ARRIVING` — the
+  cancel icon appears in the app bar only while it is legal.
+- **Driver** can cancel a ride they took on, but not an unassigned request.
+- **Neither** can cancel once the trip is `IN_PROGRESS`; the contract has no such
+  transition. Try it and the backend refuses with a plain-language reason.
+
 ### Worth showing deliberately
 
 - **Offline driver.** Toggle the driver offline: the request queue empties.
@@ -92,6 +135,17 @@ curl -s -X POST $API/driver/requests/$RID/accept/ -H "Authorization: Bearer $D"
 # Re-authenticate as the student — a fresh token, a fresh read.
 S2=$(tok +919000000101)
 curl -s $API/rides/$RID/ -H "Authorization: Bearer $S2"
+
+# --- Phase 2: lifecycle and tracking ---
+curl -s -X POST $API/driver/rides/$RID/arriving/ -H "Authorization: Bearer $D"
+for i in 1 2 3; do
+  curl -s -X POST $API/driver/rides/$RID/location/simulate/ -H "Authorization: Bearer $D"
+done
+curl -s $API/rides/$RID/track/ -H "Authorization: Bearer $S2"   # student's live view
+
+curl -s -X POST $API/driver/rides/$RID/arrived/  -H "Authorization: Bearer $D"
+curl -s -X POST $API/driver/rides/$RID/start/    -H "Authorization: Bearer $D"
+curl -s -X POST $API/driver/rides/$RID/complete/ -H "Authorization: Bearer $D"
 ```
 
 ## Not in this phase
@@ -101,11 +155,14 @@ Be explicit about these if asked — none of them are implemented:
 - No Google Maps. Locations are a curated list of real coordinates
   (`apps/mobile/lib/features/rides/models/place.dart`); the API already takes
   latitude/longitude, so a map picker slots in without backend changes.
-- No live GPS tracking. `RideLocationPing` exists as a table; nothing writes to
-  it yet.
+- No **real** GPS. Driver location is a *controlled simulation*: the server
+  computes each next point from the ride's route and persists it. The driver
+  screen labels the feed `SIMULATED` and the student's card says so too. The
+  real-device endpoint (`POST /driver/rides/<id>/location/`) exists and is
+  tested, but nothing reads a phone's GPS sensor.
 - No Razorpay. The fare is calculated and stored; **no payment is taken**.
-- No Firebase Cloud Messaging. `Notification` rows are written on request and
-  acceptance, and `pushed_at` stays null — nothing is pushed. Clients re-fetch.
+- No Firebase Cloud Messaging. Six `Notification` rows are written per completed
+  ride and `pushed_at` stays null — nothing is pushed. Clients poll.
 - No admin panel screens for verification, monitoring or complaints.
-- Ride states beyond `ACCEPTED` (`DRIVER_ARRIVING`, `IN_PROGRESS`, `COMPLETED`)
-  and cancellation are defined and guarded but have no UI or endpoint yet.
+- No guardian tracking UI. The `Guardian` model and its permission flags exist,
+  but no screen or endpoint uses them yet.

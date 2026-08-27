@@ -170,13 +170,10 @@ void main() {
         ),
         isTrue,
       );
-      // The accept button is gone; the ride is now assigned.
+      // Phase 2: accepting hands the driver straight to the lifecycle screen.
       expect(find.byKey(const Key('accept-ride-button')), findsNothing);
-      expect(find.text('Accepted'), findsOneWidget);
-      expect(
-        find.textContaining('This ride is assigned to you'),
-        findsOneWidget,
-      );
+      expect(find.text('Active ride'), findsOneWidget);
+      expect(find.byKey(const Key('lifecycle-action-button')), findsOneWidget);
     });
 
     testWidgets('a lost race shows the backend reason, not an exception', (

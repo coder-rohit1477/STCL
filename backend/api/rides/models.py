@@ -64,11 +64,32 @@ class Ride(TimeStampedModel):
         help_text="Fixed fare per the SRS — no surge pricing in this phase.",
     )
 
+    # -- lifecycle timestamps ----------------------------------------------
     accepted_at = models.DateTimeField(null=True, blank=True)
+    arriving_at = models.DateTimeField(
+        null=True, blank=True, help_text="Driver set off towards the pickup point."
+    )
+    arrived_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Driver reached the pickup point and is waiting. A milestone within "
+            "DRIVER_ARRIVING, not a separate state — the ride state machine is "
+            "the six states in the shared contract."
+        ),
+    )
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=255, blank=True)
+    cancelled_by = models.ForeignKey(
+        "accounts.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="rides_cancelled",
+        help_text="Who cancelled — a student and a driver cancelling differ.",
+    )
 
     class Meta(TimeStampedModel.Meta):
         db_table = "rides_ride"
@@ -92,6 +113,20 @@ class Ride(TimeStampedModel):
         instead of branching on `ride_type`.
         """
         return self.scheduled_for or self.created_at
+
+    @property
+    def has_arrived(self) -> bool:
+        """Driver is waiting at the pickup point (still in DRIVER_ARRIVING)."""
+        return self.arrived_at is not None and self.state == domain.RIDE_DRIVER_ARRIVING
+
+    @property
+    def is_trackable(self) -> bool:
+        """True while live driver location is meaningful.
+
+        Before the driver sets off there is nothing to track, and once the ride
+        is terminal the trail is history rather than a live feed.
+        """
+        return self.state in (domain.RIDE_DRIVER_ARRIVING, domain.RIDE_IN_PROGRESS)
 
     # -- state machine ------------------------------------------------------
     @property
@@ -120,6 +155,8 @@ class Ride(TimeStampedModel):
         self.state = target
         if target == domain.RIDE_ACCEPTED:
             self.accepted_at = now
+        elif target == domain.RIDE_DRIVER_ARRIVING:
+            self.arriving_at = now
         elif target == domain.RIDE_IN_PROGRESS:
             self.started_at = now
         elif target == domain.RIDE_COMPLETED:
@@ -129,17 +166,20 @@ class Ride(TimeStampedModel):
             self.cancellation_reason = reason
 
         if save:
-            self.save(
-                update_fields=[
-                    "state",
-                    "accepted_at",
-                    "started_at",
-                    "completed_at",
-                    "cancelled_at",
-                    "cancellation_reason",
-                    "updated_at",
-                ]
-            )
+            self.save(update_fields=[*self.TRANSITION_FIELDS, "updated_at"])
+
+    #: Fields `transition_to` may write. Callers that need to persist extra
+    #: columns in the same save (driver assignment, cancelling actor) pass
+    #: `save=False` and include these in their own `update_fields`.
+    TRANSITION_FIELDS = (
+        "state",
+        "accepted_at",
+        "arriving_at",
+        "started_at",
+        "completed_at",
+        "cancelled_at",
+        "cancellation_reason",
+    )
 
 
 class RideLocationPing(TimeStampedModel):
@@ -160,6 +200,10 @@ class RideLocationPing(TimeStampedModel):
     class Meta(TimeStampedModel.Meta):
         db_table = "rides_location_ping"
         ordering = ("-recorded_at",)
+        indexes = [
+            # Serves "latest ping for this ride" and the trail query.
+            models.Index(fields=["ride", "-recorded_at"], name="ping_ride_recorded_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"Ping {self.latitude},{self.longitude} @ {self.recorded_at:%H:%M:%S}"

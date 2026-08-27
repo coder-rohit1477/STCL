@@ -90,6 +90,9 @@ class RideSerializer(serializers.ModelSerializer):
     ride_type_label = serializers.SerializerMethodField()
     pickup_at = serializers.DateTimeField(read_only=True)
     allowed_transitions = serializers.ListField(child=serializers.CharField(), read_only=True)
+    has_arrived = serializers.BooleanField(read_only=True)
+    is_trackable = serializers.BooleanField(read_only=True)
+    cancelled_by_role = serializers.SerializerMethodField()
     driver = DriverSummarySerializer(read_only=True)
     vehicle = VehicleSummarySerializer(read_only=True)
 
@@ -113,9 +116,16 @@ class RideSerializer(serializers.ModelSerializer):
             "driver",
             "vehicle",
             "allowed_transitions",
+            "has_arrived",
+            "is_trackable",
             "accepted_at",
+            "arriving_at",
+            "arrived_at",
+            "started_at",
+            "completed_at",
             "cancelled_at",
             "cancellation_reason",
+            "cancelled_by_role",
             "created_at",
             "updated_at",
         )
@@ -126,6 +136,10 @@ class RideSerializer(serializers.ModelSerializer):
 
     def get_ride_type_label(self, ride: Ride) -> str:
         return dict(domain.RIDE_TYPE_CHOICES).get(ride.ride_type, ride.ride_type)
+
+    def get_cancelled_by_role(self, ride: Ride) -> str | None:
+        """Who cancelled, so the UI can say 'you cancelled' vs 'driver cancelled'."""
+        return ride.cancelled_by.role if ride.cancelled_by_id else None
 
 
 class RideRequestSerializer(serializers.ModelSerializer):
@@ -139,6 +153,9 @@ class RideRequestSerializer(serializers.ModelSerializer):
     state_label = serializers.SerializerMethodField()
     ride_type_label = serializers.SerializerMethodField()
     pickup_at = serializers.DateTimeField(read_only=True)
+    allowed_transitions = serializers.ListField(child=serializers.CharField(), read_only=True)
+    has_arrived = serializers.BooleanField(read_only=True)
+    is_trackable = serializers.BooleanField(read_only=True)
     student = StudentSummarySerializer(read_only=True)
     vehicle = VehicleSummarySerializer(read_only=True)
 
@@ -161,7 +178,16 @@ class RideRequestSerializer(serializers.ModelSerializer):
             "pickup_at",
             "fare_amount",
             "vehicle",
+            "allowed_transitions",
+            "has_arrived",
+            "is_trackable",
             "accepted_at",
+            "arriving_at",
+            "arrived_at",
+            "started_at",
+            "completed_at",
+            "cancelled_at",
+            "cancellation_reason",
             "created_at",
         )
         read_only_fields = fields
@@ -248,3 +274,51 @@ def quote_payload(
         "currency": "INR",
         "breakdown": fares.fare_breakdown(Decimal(distance_km)),
     }
+
+
+# ------------------------------------------------------------- Phase 2 shapes
+
+
+class LocationPingSerializer(serializers.Serializer):
+    """One persisted driver location sample."""
+
+    latitude = serializers.DecimalField(**COORDINATE_KWARGS)
+    longitude = serializers.DecimalField(**COORDINATE_KWARGS)
+    recorded_at = serializers.DateTimeField()
+    is_simulated = serializers.BooleanField()
+
+
+class LocationInputSerializer(serializers.Serializer):
+    """A driver device reporting where it is."""
+
+    latitude = serializers.DecimalField(**COORDINATE_KWARGS)
+    longitude = serializers.DecimalField(**COORDINATE_KWARGS)
+
+
+class RideTrackSerializer(serializers.Serializer):
+    """Live tracking payload the student app polls.
+
+    Carries the ride state alongside the location so one request answers both
+    "where is my driver" and "what is happening" — the client never has to infer
+    progress from the coordinates.
+    """
+
+    ride_id = serializers.UUIDField()
+    state = serializers.CharField()
+    state_label = serializers.CharField()
+    has_arrived = serializers.BooleanField()
+    is_trackable = serializers.BooleanField()
+    leg = serializers.CharField(allow_null=True)
+    leg_progress = serializers.FloatField()
+    latest = LocationPingSerializer(allow_null=True)
+    trail = LocationPingSerializer(many=True)
+    distance_remaining_km = serializers.DecimalField(
+        max_digits=8, decimal_places=2, allow_null=True
+    )
+    updated_at = serializers.DateTimeField()
+
+
+class CancelRideSerializer(serializers.Serializer):
+    """Optional free-text reason recorded against the cancellation."""
+
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=255, default="")
