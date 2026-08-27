@@ -203,3 +203,84 @@ def completed_ride(db, in_progress_ride, verified_online_driver):
     return services.complete_trip(
         ride_id=in_progress_ride.pk, driver=verified_online_driver.driver_profile
     )
+
+
+# --- Phase 3 fixtures ------------------------------------------------------
+
+
+@pytest.fixture
+def admin_user(db):
+    """An admin who works the SOS queue."""
+    return User.objects.create_user(
+        phone="+919000000005",
+        password="demo-pass-1234",
+        full_name="Asha Admin",
+        role=domain.ROLE_ADMIN,
+        is_staff=True,
+    )
+
+
+@pytest.fixture
+def guardian_user(db):
+    """A registered guardian account with no links yet."""
+    return User.objects.create_user(
+        phone="+919000000006",
+        password="demo-pass-1234",
+        full_name="Meera Guardian",
+        role=domain.ROLE_GUARDIAN,
+    )
+
+
+@pytest.fixture
+def other_guardian_user(db):
+    """A second guardian, for isolation tests."""
+    return User.objects.create_user(
+        phone="+919000000007",
+        password="demo-pass-1234",
+        full_name="Nosy Guardian",
+        role=domain.ROLE_GUARDIAN,
+    )
+
+
+@pytest.fixture
+def guardian_link(db, student, guardian_user):
+    """An authorised link between `guardian_user` and `student`."""
+    from django.utils import timezone
+
+    from accounts.models import Guardian
+
+    return Guardian.objects.create(
+        user=guardian_user,
+        student=student.student_profile,
+        relationship="Mother",
+        can_view_live_location=True,
+        receives_ride_notifications=True,
+        receives_sos_alerts=True,
+        authorised_at=timezone.now(),
+    )
+
+
+@pytest.fixture
+def unauthorised_guardian_link(db, student, other_guardian_user):
+    """A link that was never authorised — it must confer nothing."""
+    from accounts.models import Guardian
+
+    return Guardian.objects.create(
+        user=other_guardian_user,
+        student=student.student_profile,
+        relationship="Uncle",
+        authorised_at=None,
+    )
+
+
+@pytest.fixture
+def emergency_contact(db, student):
+    from safety.models import EmergencyContact
+
+    return EmergencyContact.objects.create(
+        user=student,
+        name="Meera Sharma",
+        phone="+919000000505",
+        relationship="Mother",
+        priority=1,
+    )

@@ -19,6 +19,8 @@ from rides.views import (
     DriverSimulateLocationView,
     DriverStartTripView,
     FareQuoteView,
+    GuardianActiveRidesView,
+    GuardianRideHistoryView,
     RideDetailView,
     RideTrackView,
     StudentActiveRideView,
@@ -82,6 +84,17 @@ urlpatterns = [
         "driver/rides/<uuid:public_id>/location/simulate/",
         DriverSimulateLocationView.as_view(),
         name="driver-simulate-location",
+    ),
+    # --- Guardian (read-only) --------------------------------------------
+    path(
+        "guardian/rides/active/",
+        GuardianActiveRidesView.as_view(),
+        name="guardian-active-rides",
+    ),
+    path(
+        "guardian/students/<uuid:student_public_id>/rides/",
+        GuardianRideHistoryView.as_view(),
+        name="guardian-student-rides",
     ),
     # --- Shared: must come after the more specific /rides/ paths above ---
     path("rides/<uuid:public_id>/cancel/", CancelRideView.as_view(), name="ride-cancel"),

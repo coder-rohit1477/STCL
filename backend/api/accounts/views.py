@@ -4,11 +4,28 @@ from __future__ import annotations
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.serializers import RegistrationSerializer, UserSerializer
+from accounts import services
+from accounts.serializers import (
+    GuardianAuthoriseSerializer,
+    GuardianLinkSerializer,
+    GuardianPermissionsSerializer,
+    GuardianStudentSerializer,
+    RegistrationSerializer,
+    UserSerializer,
+)
+from core.permissions import IsGuardian, IsStudent
+
+
+def _student_profile(request):
+    profile = getattr(request.user, "student_profile", None)
+    if profile is None:
+        raise PermissionDenied("No student profile is attached to this account.")
+    return profile
 
 
 class RegisterView(APIView):
@@ -36,3 +53,73 @@ class MeView(APIView):
     @extend_schema(responses={200: UserSerializer}, summary="Current user")
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+# ------------------------------------------------------- Phase 3: guardians
+
+
+class StudentGuardianListCreateView(APIView):
+    """A student's guardians: list them, or authorise a new one by phone."""
+
+    permission_classes = [IsStudent]
+
+    @extend_schema(
+        responses={200: GuardianLinkSerializer(many=True)},
+        summary="List my guardians",
+    )
+    def get(self, request):
+        links = services.guardians_for(_student_profile(request))
+        return Response(GuardianLinkSerializer(links, many=True).data)
+
+    @extend_schema(
+        request=GuardianAuthoriseSerializer,
+        responses={201: GuardianLinkSerializer},
+        summary="Authorise a guardian",
+    )
+    def post(self, request):
+        serializer = GuardianAuthoriseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        link = services.authorise_guardian(
+            student=_student_profile(request), **serializer.validated_data
+        )
+        return Response(GuardianLinkSerializer(link).data, status=status.HTTP_201_CREATED)
+
+
+class StudentGuardianDetailView(APIView):
+    """Change what one guardian may see, or revoke them entirely."""
+
+    permission_classes = [IsStudent]
+
+    @extend_schema(
+        request=GuardianPermissionsSerializer,
+        responses={200: GuardianLinkSerializer},
+        summary="Update a guardian's permissions",
+    )
+    def patch(self, request, public_id):
+        serializer = GuardianPermissionsSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        link = services.update_guardian(
+            student=_student_profile(request),
+            public_id=public_id,
+            **serializer.validated_data,
+        )
+        return Response(GuardianLinkSerializer(link).data)
+
+    @extend_schema(responses={204: None}, summary="Revoke a guardian")
+    def delete(self, request, public_id):
+        services.revoke_guardian(student=_student_profile(request), public_id=public_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class GuardianStudentListView(APIView):
+    """The students this guardian is authorised to follow."""
+
+    permission_classes = [IsGuardian]
+
+    @extend_schema(
+        responses={200: GuardianStudentSerializer(many=True)},
+        summary="Students I can follow",
+    )
+    def get(self, request):
+        links = services.students_for(request.user)
+        return Response(GuardianStudentSerializer(links, many=True).data)

@@ -13,6 +13,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 
 from accounts.models import DriverProfile, StudentProfile
 from core import domain
+from engagement import services as engagement
 from engagement.models import Notification
 from rides import tracking
 from rides.models import Ride, RideLocationPing
@@ -36,17 +37,40 @@ def notify(
     body: str,
     ride: Ride | None = None,
 ) -> Notification:
-    """Persist an in-app notification.
+    """Persist an in-app notification for one user.
 
-    This writes a database row only. No push is sent — Firebase Cloud Messaging
-    is a later phase, and `Notification.pushed_at` stays null until then. Clients
-    surface state changes by re-fetching.
+    Delegates to `engagement.services` so there is a single writer of
+    `Notification` rows. No push is sent — Firebase Cloud Messaging is a later
+    phase and `pushed_at` stays null until then; clients re-fetch.
     """
-    return Notification.objects.create(
-        recipient=recipient,
-        kind=kind,
+    return engagement.notify(recipient, kind=kind, title=title, body=body, ride=ride)
+
+
+def notify_ride_parties(
+    ride: Ride,
+    *,
+    title: str,
+    body: str,
+    guardian_body: str | None = None,
+) -> None:
+    """Tell the student about a ride event, and their guardians too.
+
+    Guardian fan-out lives here rather than inside `Ride`, so the lifecycle code
+    stays unaware of what a guardian is and the state machine is untouched.
+    Guardians who turned ride notifications off are skipped, and an unauthorised
+    link is ignored entirely.
+    """
+    notify(
+        ride.student.user,
+        kind=domain.NOTIFICATION_RIDE_UPDATE,
         title=title,
         body=body,
+        ride=ride,
+    )
+    engagement.notify_guardians_of_ride(
+        ride.student,
+        title=title,
+        body=guardian_body or body,
         ride=ride,
     )
 
@@ -87,7 +111,7 @@ def create_ride(
 
     notify(
         student.user,
-        kind="RIDE_UPDATE",
+        kind=domain.NOTIFICATION_RIDE_UPDATE,
         title="Ride requested",
         body=(f"Looking for a driver from {ride.pickup_address} to {ride.dropoff_address}."),
         ride=ride,
@@ -145,12 +169,14 @@ def accept_ride(*, ride_id: int, driver: DriverProfile) -> Ride:
     ride.transition_to(domain.RIDE_ACCEPTED, save=False)
     ride.save(update_fields=["driver", "vehicle", *Ride.TRANSITION_FIELDS, "updated_at"])
 
-    notify(
-        ride.student.user,
-        kind="RIDE_UPDATE",
+    notify_ride_parties(
+        ride,
         title="Driver assigned",
         body=(f"{driver.user.full_name} has accepted your ride to {ride.dropoff_address}."),
-        ride=ride,
+        guardian_body=(
+            f"{driver.user.full_name} has accepted "
+            f"{ride.student.user.full_name}'s ride to {ride.dropoff_address}."
+        ),
     )
     return ride
 
@@ -236,12 +262,10 @@ def _advance(
 def mark_arriving(*, ride_id: int, driver: DriverProfile) -> Ride:
     """Driver sets off towards the pickup point: ACCEPTED -> DRIVER_ARRIVING."""
     ride = _advance(ride_id=ride_id, driver=driver, target=domain.RIDE_DRIVER_ARRIVING)
-    notify(
-        ride.student.user,
-        kind="RIDE_UPDATE",
+    notify_ride_parties(
+        ride,
         title="Driver on the way",
         body=f"{ride.driver.user.full_name} is heading to {ride.pickup_address}.",
-        ride=ride,
     )
     return ride
 
@@ -269,12 +293,13 @@ def mark_arrived(*, ride_id: int, driver: DriverProfile) -> Ride:
     ride.arrived_at = timezone.now()
     ride.save(update_fields=["arrived_at", "updated_at"])
 
-    notify(
-        ride.student.user,
-        kind="RIDE_UPDATE",
+    notify_ride_parties(
+        ride,
         title="Your driver has arrived",
         body=f"{ride.driver.user.full_name} is waiting at {ride.pickup_address}.",
-        ride=ride,
+        guardian_body=(
+            f"{ride.driver.user.full_name} has arrived to collect {ride.student.user.full_name}."
+        ),
     )
     return ride
 
@@ -283,12 +308,11 @@ def mark_arrived(*, ride_id: int, driver: DriverProfile) -> Ride:
 def start_trip(*, ride_id: int, driver: DriverProfile) -> Ride:
     """Student is on board: DRIVER_ARRIVING -> IN_PROGRESS."""
     ride = _advance(ride_id=ride_id, driver=driver, target=domain.RIDE_IN_PROGRESS)
-    notify(
-        ride.student.user,
-        kind="RIDE_UPDATE",
+    notify_ride_parties(
+        ride,
         title="Trip started",
         body=f"You are on your way to {ride.dropoff_address}.",
-        ride=ride,
+        guardian_body=(f"{ride.student.user.full_name} is on the way to {ride.dropoff_address}."),
     )
     return ride
 
@@ -297,12 +321,13 @@ def start_trip(*, ride_id: int, driver: DriverProfile) -> Ride:
 def complete_trip(*, ride_id: int, driver: DriverProfile) -> Ride:
     """Destination reached: IN_PROGRESS -> COMPLETED."""
     ride = _advance(ride_id=ride_id, driver=driver, target=domain.RIDE_COMPLETED)
-    notify(
-        ride.student.user,
-        kind="RIDE_UPDATE",
+    notify_ride_parties(
+        ride,
         title="Ride complete",
         body=(f"You have arrived at {ride.dropoff_address}. Fare: INR {ride.fare_amount}."),
-        ride=ride,
+        guardian_body=(
+            f"{ride.student.user.full_name} has arrived safely at {ride.dropoff_address}."
+        ),
     )
     return ride
 
@@ -367,7 +392,7 @@ def cancel_ride(*, ride_id: int, actor, reason: str = "") -> Ride:
     if who == "student" and ride.driver_id is not None:
         notify(
             ride.driver.user,
-            kind="RIDE_UPDATE",
+            kind=domain.NOTIFICATION_RIDE_UPDATE,
             title="Ride cancelled",
             body=f"{ride.student.user.full_name} cancelled the ride to {ride.dropoff_address}.",
             ride=ride,
@@ -375,7 +400,7 @@ def cancel_ride(*, ride_id: int, actor, reason: str = "") -> Ride:
     elif who == "driver":
         notify(
             ride.student.user,
-            kind="RIDE_UPDATE",
+            kind=domain.NOTIFICATION_RIDE_UPDATE,
             title="Driver cancelled",
             body="Your driver cancelled. You can book another ride.",
             ride=ride,

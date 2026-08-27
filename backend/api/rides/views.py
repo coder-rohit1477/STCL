@@ -15,8 +15,9 @@ from rest_framework.generics import ListAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts import services as accounts_services
 from core import domain
-from core.permissions import IsDriver, IsStudent, IsVerifiedDriver
+from core.permissions import IsDriver, IsGuardian, IsStudent, IsVerifiedDriver
 from rides import services, tracking
 from rides.models import Ride
 from rides.serializers import (
@@ -47,6 +48,16 @@ def _driver_profile(request):
     if profile is None:
         raise PermissionDenied("No driver profile is attached to this account.")
     return profile
+
+
+def _guardian_link_for_ride(request, ride):
+    """The caller's authorised guardian link to this ride's student, or None.
+
+    Read-only access only. Guardians are excluded from every mutating endpoint by
+    permission class (`IsStudent`, `IsDriver`, `IsVerifiedDriver`), so there is
+    no path from here to a state change.
+    """
+    return accounts_services.link_between(request.user, ride.student_id)
 
 
 # --------------------------------------------------------------- student
@@ -239,12 +250,14 @@ class RideDetailView(APIView):
     * the assigned **driver** sees their copy
     * any **verified, online driver** may inspect a still-open request before
       deciding to accept it
+    * an authorised **guardian** of the ride's student sees the student's view,
+      read-only
 
     Anyone else gets 404 rather than 403 — a caller who is not party to a ride
     should not be able to confirm that it exists.
     """
 
-    permission_classes = [IsStudent | IsDriver]
+    permission_classes = [IsStudent | IsDriver | IsGuardian]
 
     def get(self, request, public_id):
         ride = get_object_or_404(
@@ -259,6 +272,12 @@ class RideDetailView(APIView):
             student = getattr(user, "student_profile", None)
             if student is None or ride.student_id != student.pk:
                 raise NotFound("No such ride.")
+            return Response(RideSerializer(ride).data)
+
+        if user.is_guardian:
+            if _guardian_link_for_ride(request, ride) is None:
+                raise NotFound("No such ride.")
+            # The student's shape: a guardian needs the driver and vehicle.
             return Response(RideSerializer(ride).data)
 
         driver = getattr(user, "driver_profile", None)
@@ -409,11 +428,15 @@ class RideTrackView(APIView):
     """Live tracking for one ride: current state plus the driver's location.
 
     Polled by the student app while a ride is under way, and readable by the
-    assigned driver. This is the single source of truth for "where is my
-    driver" — the answer always comes from persisted pings.
+    assigned driver. An authorised guardian may also read it, but only if the
+    student left `can_view_live_location` on — revoking that permission takes
+    live location away without breaking the rest of their access.
+
+    This is the single source of truth for "where is my driver" — the answer
+    always comes from persisted pings.
     """
 
-    permission_classes = [IsStudent | IsDriver]
+    permission_classes = [IsStudent | IsDriver | IsGuardian]
 
     @extend_schema(responses={200: RideTrackSerializer}, summary="Track a ride")
     def get(self, request, public_id):
@@ -426,6 +449,12 @@ class RideTrackView(APIView):
             student = getattr(user, "student_profile", None)
             if student is None or ride.student_id != student.pk:
                 raise NotFound("No such ride.")
+        elif user.is_guardian:
+            link = _guardian_link_for_ride(request, ride)
+            if link is None:
+                raise NotFound("No such ride.")
+            if not link.can_view_live_location:
+                raise PermissionDenied("You are not permitted to see this student's live location.")
         else:
             driver = getattr(user, "driver_profile", None)
             if driver is None or ride.driver_id != driver.pk:
@@ -455,3 +484,66 @@ class RideTrackView(APIView):
             "updated_at": ride.updated_at,
         }
         return Response(RideTrackSerializer(payload).data)
+
+
+# --------------------------------------------- Phase 3: guardian ride access
+
+
+class GuardianActiveRidesView(ListAPIView):
+    """In-flight rides of every student who authorised this guardian.
+
+    Read-only by construction: this view has no POST, and every mutating ride
+    endpoint requires `IsStudent`, `IsDriver` or `IsVerifiedDriver`, none of
+    which a guardian can satisfy.
+    """
+
+    permission_classes = [IsGuardian]
+    serializer_class = RideSerializer
+    pagination_class = None
+
+    @extend_schema(summary="Active rides of my students")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        student_ids = [
+            link.student_id for link in accounts_services.students_for(self.request.user)
+        ]
+        if not student_ids:
+            return Ride.objects.none()
+        return (
+            Ride.objects.filter(student_id__in=student_ids)
+            .exclude(state__in=domain.TERMINAL_RIDE_STATES)
+            .select_related("student", "student__user", "driver", "driver__user", "vehicle")
+            .order_by("-created_at")
+        )
+
+
+class GuardianRideHistoryView(ListAPIView):
+    """Recent rides of one student this guardian follows."""
+
+    permission_classes = [IsGuardian]
+    serializer_class = RideSerializer
+    pagination_class = None
+
+    @extend_schema(summary="A student's recent rides")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        student_public_id = self.kwargs["student_public_id"]
+        link = next(
+            (
+                candidate
+                for candidate in accounts_services.students_for(self.request.user)
+                if str(candidate.student.public_id) == str(student_public_id)
+            ),
+            None,
+        )
+        if link is None:
+            raise NotFound("No such student.")
+        return (
+            Ride.objects.filter(student_id=link.student_id)
+            .select_related("driver", "driver__user", "vehicle")
+            .order_by("-created_at")[:25]
+        )

@@ -6,13 +6,13 @@ app for students and drivers, a Django REST backend, and a React admin panel.
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 2 — ride lifecycle and simulated live tracking.**
-> A student books a ride; a driver accepts it and drives it through
-> `DRIVER_ARRIVING → IN_PROGRESS → COMPLETED`, with a persisted location feed the
-> student watches live. Cancellation is authorised per role and state. Google
-> Maps, real GPS, payments, push notifications, subscriptions, guardian tracking
-> and SOS are **not built yet**.
-> See [`docs/PHASE-2.md`](docs/PHASE-2.md).
+> **Status: Phase 3 — Guardian, SOS and Notifications.**
+> On top of the booking flow and ride lifecycle: a student can authorise a
+> guardian to follow their rides read-only, press an SOS that fans out to
+> emergency contacts, guardians and admins, and every role has a notification
+> inbox. Admins work an emergency queue. Google Maps, real GPS, payments, push
+> delivery and subscriptions are **not built yet**.
+> See [`docs/PHASE-3.md`](docs/PHASE-3.md).
 
 ## Repository layout
 
@@ -108,6 +108,24 @@ feed is a **controlled server-side simulation** in this phase, deterministic and
 clearly labelled as simulated in both apps; the real-device endpoint exists
 alongside it.
 
+## Safety
+
+An **SOS** has its own state machine, deliberately independent of the ride's —
+raising or resolving an alert never moves a ride:
+
+```
+TRIGGERED ──► ACKNOWLEDGED ──► RESOLVED
+    └──────────────────────────────┘
+```
+
+Pressing it records the alert and fans out to the student's emergency contacts,
+their authorised **guardians**, and every admin — each as an auditable row.
+A guardian's access is granted by the student, revocable at any time, and
+**read-only**: no guardian token can reach any ride-changing endpoint.
+
+Nothing is actually delivered in this phase: every alert row is written
+`delivered=false` with a reason, and `Notification.pushed_at` stays null.
+
 Fares are **fixed**: `max(base + distance_km × per_km_rate, minimum)`, computed
 server-side from coordinates. No surge or dynamic pricing, per the SRS.
 
@@ -127,3 +145,4 @@ cd backend/api && ./.venv/bin/python manage.py seed_demo
 - [`docs/PHASE-0.md`](docs/PHASE-0.md) — foundation phase
 - [`docs/PHASE-1.md`](docs/PHASE-1.md) — booking flow phase
 - [`docs/PHASE-2.md`](docs/PHASE-2.md) — lifecycle and tracking phase
+- [`docs/PHASE-3.md`](docs/PHASE-3.md) — guardian, SOS and notifications phase

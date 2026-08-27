@@ -2,8 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:stcl_mobile/features/auth/session.dart';
+import 'package:stcl_mobile/features/guardian/guardian_controller.dart';
+import 'package:stcl_mobile/features/guardian/guardian_repository.dart';
+import 'package:stcl_mobile/features/notifications/notifications_controller.dart';
+import 'package:stcl_mobile/features/notifications/notifications_repository.dart';
 import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
+import 'package:stcl_mobile/features/safety/safety_repository.dart';
+import 'package:stcl_mobile/features/safety/sos_controller.dart';
 import 'package:stcl_mobile/shared/theme.dart';
 
 import 'fake_api.dart';
@@ -14,6 +20,9 @@ typedef Controllers = ({
   StudentRidesController student,
   DriverRidesController driver,
   RideTrackingController tracking,
+  SosController sos,
+  NotificationsController notifications,
+  GuardianController guardian,
 });
 
 /// Pump a single screen with the ride controllers wired to [fake].
@@ -31,6 +40,11 @@ Future<Controllers> pumpScreen(
     repository,
     interval: pollInterval,
   );
+  final sosController = SosController(SafetyRepository(client));
+  final notificationsController = NotificationsController(
+    NotificationsRepository(client),
+  );
+  final guardianController = GuardianController(GuardianRepository(client));
 
   // The tracking controller owns a periodic timer, and the test framework fails
   // a test that leaves one pending. Disposing it here cancels the timer no
@@ -46,6 +60,9 @@ Future<Controllers> pumpScreen(
         ChangeNotifierProvider.value(value: studentController),
         ChangeNotifierProvider.value(value: driverController),
         ChangeNotifierProvider.value(value: trackingController),
+        ChangeNotifierProvider.value(value: sosController),
+        ChangeNotifierProvider.value(value: notificationsController),
+        ChangeNotifierProvider.value(value: guardianController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -58,6 +75,9 @@ Future<Controllers> pumpScreen(
     student: studentController,
     driver: driverController,
     tracking: trackingController,
+    sos: sosController,
+    notifications: notificationsController,
+    guardian: guardianController,
   );
 }
 

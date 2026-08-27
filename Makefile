@@ -12,11 +12,13 @@ PG_BIN := /opt/homebrew/opt/postgresql@18/bin
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-backend setup-admin setup-mobile backend admin \
         test test-all test-backend test-admin test-mobile lint lint-backend \
-        lint-admin lint-mobile format migrate migrations superuser gen \
+        lint-admin lint-mobile lint-scripts format migrate migrations \
+        superuser gen \
+        verify-phase3 \
         gen-check clean
 
 help: ## Show this help
-	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 setup: setup-backend setup-admin setup-mobile ## Full local setup (all three apps)
@@ -73,10 +75,13 @@ test-admin: ## Run admin tests
 test-mobile: ## Run Flutter tests (requires the Flutter SDK)
 	@cd $(MOBILE) && flutter test
 
-lint: lint-backend lint-admin lint-mobile ## Lint everything
+lint: lint-backend lint-scripts lint-admin lint-mobile ## Lint everything
 
 lint-backend: ## Lint the backend
 	@cd $(BACKEND) && .venv/bin/ruff check .
+
+lint-scripts: ## Lint the repo scripts
+	@$(RUFF) check scripts/
 
 lint-admin: ## Lint + typecheck the admin panel
 	@cd $(ADMIN) && npm run lint && npm run typecheck
@@ -86,6 +91,9 @@ lint-mobile: ## Analyse the Flutter app
 
 format: ## Format backend code
 	@cd $(BACKEND) && .venv/bin/ruff format .
+
+verify-phase3: ## Run the Phase 3 acceptance checks (needs a running backend)
+	@python3 scripts/verify_phase3.py
 
 gen: ## Regenerate the shared domain constants
 	@python3 scripts/gen_shared.py

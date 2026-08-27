@@ -29,6 +29,7 @@ DEFAULT_DEMO_PASSWORD = "demo-pass-1234"  # noqa: S105 - development-only defaul
 DEMO_STUDENT_PHONE = "+919000000101"
 DEMO_DRIVER_PHONE = "+919000000202"
 DEMO_ADMIN_PHONE = "+919000000303"
+DEMO_GUARDIAN_PHONE = "+919000000404"
 
 
 class Command(BaseCommand):
@@ -54,6 +55,8 @@ class Command(BaseCommand):
         student_user, student_profile = self._student(password)
         driver_user, driver_profile = self._driver(password, verified_by=None)
         admin_user = self._admin(password)
+        guardian_user, guardian_link = self._guardian(password, student_profile)
+        self._emergency_contact(student_user)
 
         # Backfill the auditor now that the admin exists.
         if driver_profile.verified_by_id is None:
@@ -73,6 +76,8 @@ class Command(BaseCommand):
             driver_user=driver_user,
             driver_profile=driver_profile,
             admin_user=admin_user,
+            guardian_user=guardian_user,
+            guardian_link=guardian_link,
             vehicle=vehicle,
             geofence=geofence,
         )
@@ -156,6 +161,48 @@ class Command(BaseCommand):
             user.save(update_fields=["is_staff", "is_superuser", "updated_at"])
         return user
 
+    def _guardian(self, password: str, student: StudentProfile):
+        """A guardian already authorised to follow the demo student."""
+        from django.utils import timezone
+
+        from accounts.models import Guardian
+
+        user, _ = self._upsert_user(
+            DEMO_GUARDIAN_PHONE,
+            full_name="Meera Sharma",
+            role=domain.ROLE_GUARDIAN,
+            password=password,
+        )
+        link, _ = Guardian.objects.get_or_create(
+            user=user,
+            student=student,
+            defaults={
+                "relationship": "Mother",
+                "can_view_live_location": True,
+                "receives_ride_notifications": True,
+                "receives_sos_alerts": True,
+                "authorised_at": timezone.now(),
+            },
+        )
+        if link.authorised_at is None:
+            link.authorised_at = timezone.now()
+            link.save(update_fields=["authorised_at", "updated_at"])
+        return user, link
+
+    def _emergency_contact(self, student_user: User) -> None:
+        """One SOS contact for the demo student, so the fan-out has a target."""
+        from safety.models import EmergencyContact
+
+        EmergencyContact.objects.get_or_create(
+            user=student_user,
+            phone="+919000000505",
+            defaults={
+                "name": "Meera Sharma",
+                "relationship": "Mother",
+                "priority": 1,
+            },
+        )
+
     def _vehicle(self, driver: DriverProfile) -> Vehicle:
         vehicle, _ = Vehicle.objects.get_or_create(
             registration_number="RJ14-CA-2026",
@@ -195,6 +242,11 @@ class Command(BaseCommand):
             + ")"
         )
         out.write("  Admin    " + ctx["admin_user"].phone + "  (Asha Menon)")
+        out.write(
+            "  Guardian "
+            + ctx["guardian_user"].phone
+            + f"  (Meera Sharma — {ctx['guardian_link'].relationship}, authorised)"
+        )
         out.write(f"\n  Password for all three: {ctx['password']}")
         out.write(f"  Vehicle:  {ctx['vehicle'].registration_number}")
         out.write(f"  Geofence: {ctx['geofence'].name}")

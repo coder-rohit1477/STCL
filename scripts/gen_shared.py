@@ -38,6 +38,7 @@ ENUM_KEYS = [
     "notificationKinds",
     "sosStates",
     "complaintStates",
+    "alertChannels",
 ]
 
 
@@ -46,7 +47,7 @@ def _pascal(name: str) -> str:
 
 
 def _singular(name: str) -> str:
-    return name[:-1] if name.endswith("s") else name
+    return name.removesuffix("s")
 
 
 def render_ts(data: dict) -> str:
@@ -58,7 +59,9 @@ def render_ts(data: dict) -> str:
         union = " | ".join(f'"{e["value"]}"' for e in entries)
         lines.append(f"export type {type_name} = {union};")
         lines.append("")
-        lines.append(f"export const {key}: ReadonlyArray<{{ value: {type_name}; label: string }}> = [")
+        lines.append(
+            f"export const {key}: ReadonlyArray<{{ value: {type_name}; label: string }}> = ["
+        )
         for e in entries:
             lines.append(f'  {{ value: "{e["value"]}", label: "{e["label"]}" }},')
         lines.append("] as const;")
@@ -71,13 +74,17 @@ def render_ts(data: dict) -> str:
         lines.append("};")
         lines.append("")
 
-    lines.append("export const rideTransitions: Readonly<Record<RideState, ReadonlyArray<RideState>>> = {")
+    lines.append(
+        "export const rideTransitions: Readonly<Record<RideState, ReadonlyArray<RideState>>> = {"
+    )
     for state, nexts in data["rideTransitions"].items():
         rendered = ", ".join(f'"{n}"' for n in nexts)
         lines.append(f"  {state}: [{rendered}],")
     lines.append("};")
     lines.append("")
-    lines.append("export function canTransition(from: RideState, to: RideState): boolean {")
+    lines.append(
+        "export function canTransition(from: RideState, to: RideState): boolean {"
+    )
     lines.append("  return rideTransitions[from].includes(to);")
     lines.append("}")
     lines.append("")
@@ -100,7 +107,7 @@ def render_dart(data: dict) -> str:
         lines.append(f"enum {class_name} {{")
         for e in entries:
             const = _dart_ident(e["value"])
-            lines.append(f'  {const}(\'{e["value"]}\', \'{e["label"]}\'),')
+            lines.append(f"  {const}('{e['value']}', '{e['label']}'),")
         lines[-1] = lines[-1][:-1] + ";"
         lines.append("")
         lines.append(f"  const {class_name}(this.wire, this.label);")
@@ -108,9 +115,7 @@ def render_dart(data: dict) -> str:
         lines.append("  final String label;")
         lines.append("")
         lines.append(f"  static {class_name} fromWire(String value) =>")
-        lines.append(
-            f"      {class_name}.values.firstWhere((e) => e.wire == value,"
-        )
+        lines.append(f"      {class_name}.values.firstWhere((e) => e.wire == value,")
         lines.append(
             f"          orElse: () => throw ArgumentError('Unknown {class_name}: $value'));"
         )
@@ -163,11 +168,12 @@ def _dart_format(source: str) -> str:
     scratch = scratch_dir / "generated.dart"
     try:
         scratch.write_text(source)
-        result = subprocess.run(  # noqa: S603 - fixed binary, no shell
+        result = subprocess.run(
             [dart, "format", "--summary=none", str(scratch)],
             capture_output=True,
             text=True,
             timeout=60,
+            check=False,  # a formatter failure falls back to unformatted output
         )
         if result.returncode != 0:
             return source
@@ -180,7 +186,9 @@ def _dart_format(source: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="verify files are up to date")
+    parser.add_argument(
+        "--check", action="store_true", help="verify files are up to date"
+    )
     args = parser.parse_args()
 
     data = json.loads(CONTRACT.read_text())

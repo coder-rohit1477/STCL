@@ -62,6 +62,17 @@
     { "value": "ACKNOWLEDGED", "label": "Acknowledged" },
     { "value": "RESOLVED", "label": "Resolved" }
   ],
+  "$comment_sos": "An SOS has its own lifecycle, entirely separate from a ride's. Raising or resolving one never changes rideTransitions.",
+  "sosTransitions": {
+    "TRIGGERED": ["ACKNOWLEDGED", "RESOLVED"],
+    "ACKNOWLEDGED": ["RESOLVED"],
+    "RESOLVED": []
+  },
+  "alertChannels": [
+    { "value": "PUSH", "label": "Push notification" },
+    { "value": "SMS", "label": "SMS" },
+    { "value": "CALL", "label": "Phone call" }
+  ],
   "complaintStates": [
     { "value": "OPEN", "label": "Open" },
     { "value": "IN_REVIEW", "label": "In review" },

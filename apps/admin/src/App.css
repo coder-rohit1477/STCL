@@ -116,3 +116,126 @@ footer {
   color: var(--muted);
   font-size: 0.9rem;
 }
+
+/* ---- Emergency queue ---- */
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.section-head h2 {
+  margin-bottom: 0;
+}
+
+.token-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.token-form input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+button {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.secondary {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.alert-card {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--error);
+  border-radius: 12px;
+  padding: 1rem;
+  margin-top: 0.9rem;
+}
+
+.alert-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.alert-card h3 {
+  margin: 0.6rem 0 0.8rem;
+  font-size: 1.05rem;
+}
+
+.alert-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.alert-card dt {
+  color: var(--muted);
+}
+
+.alert-card dd {
+  margin: 0;
+}
+
+.alert-card footer {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.pill {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--chip);
+}
+
+.pill-triggered {
+  background: var(--error);
+  color: var(--bg);
+}
+
+.pill-acknowledged {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.footnote {
+  margin-top: 1.25rem;
+  font-size: 0.85rem;
+}

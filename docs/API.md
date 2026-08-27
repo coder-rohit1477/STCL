@@ -25,6 +25,14 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | GET | `/rides/<id>/` | One of my rides |
 | GET | `/rides/<id>/track/` | Live state + driver location |
 | POST | `/rides/<id>/cancel/` | Cancel my ride |
+| GET/POST | `/guardians/` | List / authorise my guardians |
+| PATCH/DELETE | `/guardians/<id>/` | Change or revoke a guardian |
+| GET/POST | `/sos/contacts/` | List / add emergency contacts |
+| DELETE | `/sos/contacts/<id>/` | Remove an emergency contact |
+| POST | `/sos/trigger/` | Raise an emergency alert |
+| GET | `/sos/` | Alerts I can see |
+| GET | `/sos/<id>/` | One alert with its delivery trail |
+| POST | `/sos/<id>/resolve/` | Stand down my own alert |
 
 ## Driver
 
@@ -43,6 +51,38 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | POST | `/driver/rides/<id>/location/` | Report a real device location |
 | POST | `/driver/rides/<id>/location/simulate/` | Advance the simulated feed |
 | POST | `/rides/<id>/cancel/` | Cancel a ride assigned to me |
+
+## Guardian (read-only)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/guardian/students/` | Students who authorised me |
+| GET | `/guardian/rides/active/` | Their rides under way |
+| GET | `/guardian/students/<id>/rides/` | One student's recent rides |
+| GET | `/rides/<id>/` | A ride of a student I follow |
+| GET | `/rides/<id>/track/` | Live state + location (needs `can_view_live_location`) |
+| GET | `/sos/` · `/sos/<id>/` | Their alerts (needs `receives_sos_alerts`) |
+
+A guardian has **no** mutating endpoint. Every ride-changing path requires
+`IsStudent`, `IsDriver` or `IsVerifiedDriver`.
+
+## Admin
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/sos/` | Open emergency alerts (the monitoring queue) |
+| POST | `/sos/<id>/acknowledge/` | `TRIGGERED → ACKNOWLEDGED` |
+| POST | `/sos/<id>/resolve/` | Close any alert |
+
+## Notifications (every role)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/notifications/` | My inbox (`?unread=true` to filter) |
+| GET | `/notifications/unread-count/` | Badge count |
+| POST | `/notifications/<id>/read/` | Mark one read (idempotent) |
+| POST | `/notifications/read-all/` | Mark all read |
+| POST/DELETE | `/notifications/devices/` | Register / retire a push token |
 
 ## Service
 
@@ -276,10 +316,89 @@ beyond the flag.
 
 Location is refused (400) outside `DRIVER_ARRIVING` and `IN_PROGRESS`.
 
+## Guardians
+
+Access is granted by the **student**, never claimed by the guardian:
+
+1. the guardian registers with role `GUARDIAN`
+2. the student `POST /guardians/` with their phone, choosing permissions
+3. the student can `PATCH` those permissions or `DELETE` the link at any time
+
+`POST /guardians/`:
+
+```json
+{
+  "phone": "+919000000404",
+  "relationship": "Mother",
+  "can_view_live_location": true,
+  "receives_ride_notifications": true,
+  "receives_sos_alerts": true
+}
+```
+
+A link only counts once `authorised_at` is set; an unauthorised row confers
+nothing. Revoking `can_view_live_location` returns **403** from
+`/rides/<id>/track/` while leaving `/rides/<id>/` readable.
+
+`Guardian.user` is a ForeignKey, so one guardian may follow several students.
+
+## SOS
+
+An SOS has **its own state machine**, entirely separate from the ride's:
+
+```
+TRIGGERED ──► ACKNOWLEDGED ──► RESOLVED
+    └──────────────────────────────┘
+```
+
+Raising, acknowledging or resolving an alert **never changes `Ride.state`**.
+
+`POST /sos/trigger/`:
+
+```json
+{
+  "latitude": "26.838500",
+  "longitude": "75.552000",
+  "note": "Driver took a wrong turn",
+  "attach_active_ride": true
+}
+```
+
+`ride_id` is optional. With `attach_active_ride` (the default) the backend
+attaches the caller's in-flight ride so the alert carries trip context. Response
+carries `triggered_at` (the stored `created_at`), the student, the ride's state
+for context, and the per-recipient delivery trail.
+
+### Fan-out
+
+Three audiences, each recorded as its own `SOSAlert` so delivery is auditable:
+
+| Audience | Channel | Condition |
+|---|---|---|
+| Emergency contacts | `SMS` | priority order |
+| Guardians | `PUSH` | authorised **and** `receives_sos_alerts` |
+| Admins | `PUSH` | all active admins |
+
+**Nothing is actually delivered.** Every row is written `delivered=false` with a
+`failure_reason` saying no channel is integrated in this phase.
+
+### Who may do what
+
+| Action | Who |
+|---|---|
+| Raise | student only (403 for driver, admin, guardian) |
+| Acknowledge | admin only |
+| Resolve | admin, or the person who raised it |
+| Read | own (student) · linked students' (guardian) · all (admin) |
+
+Drivers have no SOS access at all. A caller outside those rules gets **404**.
+
 ## Notifications
 
-Every lifecycle step writes a `Notification` row for the student — six per
-completed ride (requested, driver assigned, on the way, arrived, started,
-complete) — and a cancellation notifies the other party. **No push is sent**:
-`pushed_at` stays null until Firebase Cloud Messaging is integrated in a later
-phase. Clients observe state changes by polling.
+Every ride lifecycle step writes a `Notification` for the student **and** for
+their guardians who opted in — the guardian's copy is worded for a third party
+("Sarah is on the way to…"). An SOS notifies guardians, admins and the raiser.
+
+**No push is sent**: `pushed_at` stays null until Firebase Cloud Messaging is
+integrated. `POST /notifications/devices/` stores a token for that phase and
+enables nothing today. Clients poll.

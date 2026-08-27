@@ -152,11 +152,15 @@ class Guardian(TimeStampedModel):
     and its own notifications.
     """
 
-    user = models.OneToOneField(
+    # A ForeignKey, not OneToOne: one guardian may look after several students
+    # (siblings at the same university). The UniqueConstraint below is what stops
+    # a duplicate link, and it only becomes reachable because this is an FK.
+    user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
-        related_name="guardian_profile",
+        related_name="guardian_links",
         help_text="The guardian's own login account.",
+        limit_choices_to={"role": domain.ROLE_GUARDIAN},
     )
     student = models.ForeignKey(StudentProfile, on_delete=models.CASCADE, related_name="guardians")
     relationship = models.CharField(
@@ -172,6 +176,20 @@ class Guardian(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(fields=["user", "student"], name="unique_guardian_per_student")
         ]
+        indexes = [
+            models.Index(fields=["user"], name="guardian_user_idx"),
+            models.Index(fields=["student"], name="guardian_student_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.user.full_name} -> {self.student.university_id}"
+
+    @property
+    def is_authorised(self) -> bool:
+        """A link only counts once the student has authorised it."""
+        return self.authorised_at is not None
+
+    @property
+    def may_track(self) -> bool:
+        """Authorised *and* permitted to see live location."""
+        return self.is_authorised and self.can_view_live_location

@@ -21,6 +21,10 @@ weak accounts against a real deployment.
 | Student | `+919000000101` | Sarah Sharma | Verified |
 | Driver | `+919000000202` | David Kumar | **Verified + ONLINE**, vehicle `RJ14-CA-2026` |
 | Admin | `+919000000303` | Asha Menon | Superuser (Django admin) |
+| Guardian | `+919000000404` | Meera Sharma | **Authorised** for Sarah as "Mother" |
+
+Sarah also has one emergency contact seeded (`+919000000505`), so an SOS has
+somewhere to fan out to.
 
 Password for all three comes from `STCL_DEMO_PASSWORD` in `backend/api/.env`,
 defaulting to `demo-pass-1234`.
@@ -112,6 +116,63 @@ update on their own, because both are being read from the database.
 - **Fixed pricing.** The same trip always quotes the same fare. There is no
   surge model in the code.
 
+### Guardian tracking (Phase 3)
+
+18. Sign out, sign in as `+919000000404` (Meera).
+19. The dashboard shows **Following 1 student** and, while Sarah's ride is under
+    way, a card under *Happening now* with the state, driver and vehicle.
+20. Tap it → the ride state, the driver's live position, leg progress and
+    distance remaining. Poll runs every 5 seconds.
+21. Note the permission chips on Sarah's card: Live location, Ride updates, SOS
+    alerts. These are **Sarah's** to grant.
+
+**Show revocation.** As Sarah, in a second session, turn live location off:
+
+```bash
+API=http://127.0.0.1:8000/api/v1
+# ... obtain a student token as $S, then:
+curl -s "$API/guardians/" -H "Authorization: Bearer $S"          # find the link id
+curl -s -X PATCH "$API/guardians/<link-id>/" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $S" -d '{"can_view_live_location": false}'
+```
+
+Meera's tracking card is replaced by **"Live location is off"** — the ride detail
+still loads. Turn it back on and tracking returns.
+
+### SOS (Phase 3)
+
+22. As Sarah, on a live ride, scroll to the red **EMERGENCY SOS** button.
+23. Press it → a confirmation dialog naming who will be alerted.
+24. Confirm → the dialog lists exactly who the **backend** recorded: the
+    emergency contact, Meera, and Asha. It also states plainly that no SMS or
+    call is actually placed.
+25. The button is replaced by an open-alert card with **"I'm safe — stand down"**.
+26. Sign in as Meera or check her notification bell: an **Emergency alert**
+    notification is waiting.
+
+**Admin side.** Open the admin panel (`make admin`), paste an admin access token
+into the Emergency queue, and the alert appears with Sarah's name, student ID,
+phone, location, her ride's state and the recipient count. **Acknowledge** →
+state becomes `ACKNOWLEDGED`. **Resolve** → it leaves the queue.
+
+Get an admin token with:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/auth/token/ \
+  -H 'Content-Type: application/json' \
+  -d '{"phone":"+919000000303","password":"demo-pass-1234"}'
+```
+
+**The point worth making:** while all of that happens, the ride keeps its own
+state. Press SOS mid-trip and the ride is still `IN_PROGRESS`; the driver can
+still complete it. The two state machines are independent.
+
+### Notifications
+
+Every role has a bell in the app bar with an unread badge. A completed ride
+produces six notifications for the student, and guardians who opted in get their
+own copies worded for a third party.
+
 ## Verifying the same flow from the terminal
 
 Useful if you want to show that the API, not the app, is the authority:
@@ -145,8 +206,30 @@ curl -s $API/rides/$RID/track/ -H "Authorization: Bearer $S2"   # student's live
 
 curl -s -X POST $API/driver/rides/$RID/arrived/  -H "Authorization: Bearer $D"
 curl -s -X POST $API/driver/rides/$RID/start/    -H "Authorization: Bearer $D"
+
+# --- Phase 3: guardian + SOS ---
+G=$(tok +919000000404)
+A=$(tok +919000000303)
+
+curl -s $API/guardian/students/     -H "Authorization: Bearer $G"   # who I follow
+curl -s $API/guardian/rides/active/ -H "Authorization: Bearer $G"   # their live rides
+curl -s $API/rides/$RID/track/      -H "Authorization: Bearer $G"   # state + location
+
+curl -s -X POST $API/sos/trigger/ -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $S2" \
+  -d '{"latitude":"26.838500","longitude":"75.552000","note":"Feeling unsafe"}'
+
+curl -s $API/admin/sos/       -H "Authorization: Bearer $A"   # admin queue
+curl -s $API/notifications/   -H "Authorization: Bearer $G"   # guardian inbox
+
+# The ride is untouched by the alert:
+curl -s $API/rides/$RID/ -H "Authorization: Bearer $S2"
 curl -s -X POST $API/driver/rides/$RID/complete/ -H "Authorization: Bearer $D"
 ```
+
+There is also a scripted 28-check verification of the whole Phase 3 surface —
+permissions, revocation, isolation and the ride invariant — in the Phase 3
+report.
 
 ## Not in this phase
 
@@ -164,5 +247,11 @@ Be explicit about these if asked — none of them are implemented:
 - No Firebase Cloud Messaging. Six `Notification` rows are written per completed
   ride and `pushed_at` stays null — nothing is pushed. Clients poll.
 - No admin panel screens for verification, monitoring or complaints.
-- No guardian tracking UI. The `Guardian` model and its permission flags exist,
-  but no screen or endpoint uses them yet.
+- No **delivery** of alerts or notifications. Every `SOSAlert` is recorded
+  `delivered=false` with a reason; `Notification.pushed_at` is always null. No
+  SMS, no call, no push. Both apps say so on screen.
+- No admin sign-in — the emergency queue takes a pasted access token, and says
+  so.
+- No emergency-contact UI. The endpoints exist and `seed_demo` creates one, but a
+  student cannot add contacts from the app yet.
+- No device GPS for SOS: the button sends the ride's last tracked position.

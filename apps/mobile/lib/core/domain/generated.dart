@@ -153,6 +153,20 @@ enum ComplaintState {
           orElse: () => throw ArgumentError('Unknown ComplaintState: $value'));
 }
 
+enum AlertChannel {
+  push('PUSH', 'Push notification'),
+  sms('SMS', 'SMS'),
+  call('CALL', 'Phone call');
+
+  const AlertChannel(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static AlertChannel fromWire(String value) =>
+      AlertChannel.values.firstWhere((e) => e.wire == value,
+          orElse: () => throw ArgumentError('Unknown AlertChannel: $value'));
+}
+
 const Map<RideState, List<RideState>> rideTransitions = {
   RideState.requested: [RideState.accepted, RideState.cancelled],
   RideState.accepted: [RideState.driverArriving, RideState.cancelled],

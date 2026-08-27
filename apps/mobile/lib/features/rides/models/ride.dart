@@ -75,7 +75,11 @@ class Ride {
     required this.rideType,
     required this.rideTypeLabel,
     required this.pickupAddress,
+    required this.pickupLatitude,
+    required this.pickupLongitude,
     required this.dropoffAddress,
+    required this.dropoffLatitude,
+    required this.dropoffLongitude,
     required this.pickupAt,
     required this.createdAt,
     this.fareAmount,
@@ -109,7 +113,11 @@ class Ride {
       rideTypeLabel:
           json['ride_type_label'] as String? ?? json['ride_type'] as String,
       pickupAddress: json['pickup_address'] as String,
+      pickupLatitude: json['pickup_latitude'] as String,
+      pickupLongitude: json['pickup_longitude'] as String,
       dropoffAddress: json['dropoff_address'] as String,
+      dropoffLatitude: json['dropoff_latitude'] as String,
+      dropoffLongitude: json['dropoff_longitude'] as String,
       pickupAt: DateTime.parse(json['pickup_at'] as String).toLocal(),
       createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
       fareAmount: json['fare_amount'] as String?,
@@ -148,7 +156,14 @@ class Ride {
   final RideType rideType;
   final String rideTypeLabel;
   final String pickupAddress;
+
+  /// Kept alongside the address so features needing a position — the SOS button
+  /// in a phase with no device GPS — do not have to re-derive one.
+  final String pickupLatitude;
+  final String pickupLongitude;
   final String dropoffAddress;
+  final String dropoffLatitude;
+  final String dropoffLongitude;
   final DateTime pickupAt;
   final DateTime createdAt;
   final String? fareAmount;

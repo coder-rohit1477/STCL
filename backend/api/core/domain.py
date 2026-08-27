@@ -58,13 +58,51 @@ RIDE_TYPE_NOW = "NOW"
 RIDE_TYPE_SCHEDULED = "SCHEDULED"
 RIDE_TYPE_SUBSCRIPTION = "SUBSCRIPTION"
 
+# --- SOS lifecycle ---------------------------------------------------------
+# Deliberately separate from the ride state machine: raising or resolving an SOS
+# never moves a ride, and a ride reaching a terminal state never closes an SOS.
+SOS_STATE_CHOICES = choices("sosStates")
+SOS_TRIGGERED = "TRIGGERED"
+SOS_ACKNOWLEDGED = "ACKNOWLEDGED"
+SOS_RESOLVED = "RESOLVED"
+
+SOS_TRANSITIONS: dict[str, list[str]] = contract()["sosTransitions"]
+TERMINAL_SOS_STATES: list[str] = [
+    state for state, targets in SOS_TRANSITIONS.items() if not targets
+]
+#: An SOS still needing attention — what the admin queue shows.
+OPEN_SOS_STATES: list[str] = [
+    state for state in SOS_TRANSITIONS if state not in TERMINAL_SOS_STATES
+]
+
+ALERT_CHANNEL_CHOICES = choices("alertChannels")
+ALERT_CHANNEL_PUSH = "PUSH"
+ALERT_CHANNEL_SMS = "SMS"
+ALERT_CHANNEL_CALL = "CALL"
+
+
+def can_transition_sos(current: str, target: str) -> bool:
+    """True if `current -> target` is a legal SOS transition."""
+    return target in SOS_TRANSITIONS.get(current, [])
+
+
+def allowed_sos_transitions(current: str) -> list[str]:
+    return list(SOS_TRANSITIONS.get(current, []))
+
+
+# --- Notification kinds ----------------------------------------------------
+NOTIFICATION_KIND_CHOICES = choices("notificationKinds")
+NOTIFICATION_RIDE_UPDATE = "RIDE_UPDATE"
+NOTIFICATION_PAYMENT = "PAYMENT"
+NOTIFICATION_VERIFICATION = "VERIFICATION"
+NOTIFICATION_SOS = "SOS"
+NOTIFICATION_ANNOUNCEMENT = "ANNOUNCEMENT"
+
 # --- Other enum groups -----------------------------------------------------
 VERIFICATION_STATE_CHOICES = choices("verificationStates")
 PAYMENT_STATE_CHOICES = choices("paymentStates")
 PAYMENT_METHOD_CHOICES = choices("paymentMethods")
 SUBSCRIPTION_STATE_CHOICES = choices("subscriptionStates")
-NOTIFICATION_KIND_CHOICES = choices("notificationKinds")
-SOS_STATE_CHOICES = choices("sosStates")
 COMPLAINT_STATE_CHOICES = choices("complaintStates")
 
 

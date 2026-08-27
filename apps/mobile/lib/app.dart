@@ -6,8 +6,15 @@ import 'core/domain/generated.dart';
 import 'features/auth/session.dart';
 import 'features/driver/driver_home.dart';
 import 'features/guardian/guardian_home.dart';
+import 'features/guardian/guardian_controller.dart';
+import 'features/guardian/guardian_repository.dart';
+import 'features/notifications/notifications_controller.dart';
+import 'features/notifications/notifications_repository.dart';
+import 'features/notifications/notifications_screen.dart';
 import 'features/rides/ride_controllers.dart';
 import 'features/rides/rides_repository.dart';
+import 'features/safety/safety_repository.dart';
+import 'features/safety/sos_controller.dart';
 import 'features/student/student_home.dart';
 import 'shared/theme.dart';
 
@@ -20,6 +27,9 @@ class StclApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repository = RidesRepository(client);
+    final safety = SafetyRepository(client);
+    final notifications = NotificationsRepository(client);
+    final guardians = GuardianRepository(client);
 
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
@@ -36,6 +46,11 @@ class StclApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => RideTrackingController(repository),
         ),
+        ChangeNotifierProvider(create: (_) => SosController(safety)),
+        ChangeNotifierProvider(
+          create: (_) => NotificationsController(notifications),
+        ),
+        ChangeNotifierProvider(create: (_) => GuardianController(guardians)),
       ],
       child: MaterialApp(
         title: 'STCL',
@@ -69,6 +84,8 @@ class _RoleGate extends StatelessWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          // Every role has an inbox, so the bell is in the shared shell.
+          const NotificationBell(),
           IconButton(
             tooltip: 'Sign out',
             onPressed: context.read<Session>().signOut,

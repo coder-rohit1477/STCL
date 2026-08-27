@@ -159,6 +159,20 @@ export const complaintStatesLabels: Readonly<Record<ComplaintState, string>> = {
   DISMISSED: "Dismissed",
 };
 
+export type AlertChannel = "PUSH" | "SMS" | "CALL";
+
+export const alertChannels: ReadonlyArray<{ value: AlertChannel; label: string }> = [
+  { value: "PUSH", label: "Push notification" },
+  { value: "SMS", label: "SMS" },
+  { value: "CALL", label: "Phone call" },
+] as const;
+
+export const alertChannelsLabels: Readonly<Record<AlertChannel, string>> = {
+  PUSH: "Push notification",
+  SMS: "SMS",
+  CALL: "Phone call",
+};
+
 export const rideTransitions: Readonly<Record<RideState, ReadonlyArray<RideState>>> = {
   REQUESTED: ["ACCEPTED", "CANCELLED"],
   ACCEPTED: ["DRIVER_ARRIVING", "CANCELLED"],

@@ -8,6 +8,7 @@ import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import '../safety/sos_button.dart';
 import 'live_tracking_card.dart';
 
 /// The live view of a student's ride.
@@ -228,6 +229,12 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
             ),
           ),
         ),
+      // The SOS button sits with the live ride, not buried in a menu — the
+      // SRS asks for it to be prominent and reachable in one tap.
+      if (!ride.isTerminal) ...[
+        const SizedBox(height: 20),
+        SosButton(ride: ride, track: tracking.track),
+      ],
       if (ride.isTerminal) ...[
         const SizedBox(height: 12),
         _TerminalNotice(ride: ride),

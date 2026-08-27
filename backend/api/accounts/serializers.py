@@ -100,3 +100,81 @@ class GuardianSerializer(serializers.ModelSerializer):
             "receives_sos_alerts",
         )
         read_only_fields = fields
+
+
+# ------------------------------------------------------- Phase 3: guardians
+
+
+class GuardianLinkSerializer(serializers.ModelSerializer):
+    """A guardian link, as the student sees it."""
+
+    id = serializers.UUIDField(source="public_id", read_only=True)
+    full_name = serializers.CharField(source="user.full_name", read_only=True)
+    phone = serializers.CharField(source="user.phone", read_only=True)
+    is_authorised = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Guardian
+        fields = (
+            "id",
+            "full_name",
+            "phone",
+            "relationship",
+            "can_view_live_location",
+            "receives_ride_notifications",
+            "receives_sos_alerts",
+            "is_authorised",
+            "authorised_at",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class GuardianAuthoriseSerializer(serializers.Serializer):
+    """Student authorising a guardian by phone number."""
+
+    phone = serializers.CharField(max_length=20)
+    relationship = serializers.CharField(
+        max_length=40, required=False, allow_blank=True, default=""
+    )
+    can_view_live_location = serializers.BooleanField(default=True)
+    receives_ride_notifications = serializers.BooleanField(default=True)
+    receives_sos_alerts = serializers.BooleanField(default=True)
+
+
+class GuardianPermissionsSerializer(serializers.Serializer):
+    """Partial update of what a guardian may see."""
+
+    relationship = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    can_view_live_location = serializers.BooleanField(required=False)
+    receives_ride_notifications = serializers.BooleanField(required=False)
+    receives_sos_alerts = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Provide at least one field to change.")
+        return attrs
+
+
+class GuardianStudentSerializer(serializers.ModelSerializer):
+    """A student, as one of their guardians sees them."""
+
+    id = serializers.UUIDField(source="public_id", read_only=True)
+    student_id = serializers.UUIDField(source="student.public_id", read_only=True)
+    full_name = serializers.CharField(source="student.user.full_name", read_only=True)
+    university_id = serializers.CharField(source="student.university_id", read_only=True)
+
+    class Meta:
+        model = Guardian
+        fields = (
+            "id",
+            "student_id",
+            "full_name",
+            "university_id",
+            "relationship",
+            "can_view_live_location",
+            "receives_ride_notifications",
+            "receives_sos_alerts",
+            "authorised_at",
+        )
+        read_only_fields = fields

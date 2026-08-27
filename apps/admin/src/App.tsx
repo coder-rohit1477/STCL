@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, fetchHealth, type HealthResponse } from "./api/client";
 import { rideStates, rideTransitions, roles } from "./domain/generated";
+import { SosQueue } from "./SosQueue";
 import "./App.css";
 
 type LoadState =
@@ -65,6 +66,8 @@ export default function App() {
         )}
       </section>
 
+      <SosQueue />
+
       <section>
         <h2>Roles ({roles.length})</h2>
         <ul className="chips">
@@ -92,7 +95,7 @@ export default function App() {
 
       <footer>
         <p>
-          Phase 0 — foundation only. Verification queue, ride monitoring and
+          Emergency monitoring is live. Driver verification, ride monitoring and
           complaint handling are not built yet.
         </p>
       </footer>
