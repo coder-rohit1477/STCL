@@ -8,6 +8,9 @@ import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import '../maps/ride_map_view.dart';
+import '../payments/payment_screen.dart';
+import '../payments/payments_controller.dart';
 import '../safety/sos_button.dart';
 import 'live_tracking_card.dart';
 
@@ -40,6 +43,8 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       // Start the live feed. The controller polls the backend; this screen only
       // renders what comes back.
       _tracking?.start(widget.rideId);
+      // Payment history tells us whether this ride is already settled.
+      context.read<PaymentsController>().refreshHistory();
     });
   }
 
@@ -156,6 +161,15 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     final theme = Theme.of(context);
     final tracking = context.watch<RideTrackingController>();
     return [
+      // The map leads: it is what a student opens this screen to see.
+      if (tracking.track != null) ...[
+        RideMapView(
+          map: tracking.track!.map,
+          pickupLabel: ride.pickupAddress,
+          dropoffLabel: ride.dropoffAddress,
+        ),
+        const SizedBox(height: 12),
+      ],
       _StatusBanner(ride: ride),
       if (tracking.track != null && !ride.isTerminal) ...[
         const SizedBox(height: 12),
@@ -239,9 +253,14 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
         const SizedBox(height: 12),
         _TerminalNotice(ride: ride),
       ],
+      if (ride.isCompleted) ...[
+        const SizedBox(height: 12),
+        _PayCard(ride: ride),
+      ],
       const SizedBox(height: 20),
       Text(
-        'A map view and payment are not part of this prototype phase.',
+        'Driver positions come from the ride feed, not from a live GPS device. '
+        'ETA is an estimate from a fixed average speed, not traffic data.',
         textAlign: TextAlign.center,
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.outline,
@@ -284,7 +303,7 @@ class _TerminalNotice extends StatelessWidget {
                   ? byDriver
                       ? 'Your driver cancelled this ride. You can book another.'
                       : 'You cancelled this ride.'
-                  : 'Ride complete. No payment was taken in this prototype.',
+                  : 'Ride complete. Thanks for travelling with STCL.',
               style: TextStyle(
                 color: cancelled
                     ? scheme.onErrorContainer
@@ -294,6 +313,66 @@ class _TerminalNotice extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Settlement for a finished ride.
+///
+/// Reads payment history to decide what to show, so a ride that is already
+/// paid for shows a receipt rather than another chance to pay.
+class _PayCard extends StatelessWidget {
+  const _PayCard({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final paid = context.watch<PaymentsController>().paymentFor(ride.id);
+
+    if (paid != null) {
+      return Container(
+        key: const Key('ride-paid-card'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.receipt_long, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Paid ${rupees(paid.amount)} by ${paid.methodLabel}.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          key: const Key('pay-for-ride-button'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => PaymentScreen(ride: ride)),
+          ),
+          icon: const Icon(Icons.payments_outlined),
+          label: Text('Pay ${rupees(ride.fareAmount)}'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Fixed fare, set when you booked.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
+        ),
+      ],
     );
   }
 }

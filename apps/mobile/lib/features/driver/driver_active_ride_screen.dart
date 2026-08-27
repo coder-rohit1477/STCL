@@ -6,6 +6,7 @@ import '../../shared/feedback.dart';
 import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
+import '../maps/ride_map_view.dart';
 import '../rides/models/ride.dart';
 import '../rides/models/ride_track.dart';
 import '../rides/ride_controllers.dart';
@@ -26,6 +27,32 @@ class DriverActiveRideScreen extends StatefulWidget {
 
 class _DriverActiveRideScreenState extends State<DriverActiveRideScreen> {
   late Ride _ride = widget.ride;
+
+  /// The driver reads the same `/rides/<id>/track/` feed the student does, so
+  /// both sides of a ride are looking at one source of truth. Held directly for
+  /// the same reason as on the student screen: `dispose()` cannot read
+  /// inherited widgets.
+  RideTrackingController? _tracking;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ride.isTrackable) _tracking?.start(_ride.id);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tracking = context.read<RideTrackingController>();
+  }
+
+  @override
+  void dispose() {
+    _tracking?.stop();
+    super.dispose();
+  }
 
   Future<void> _run(Future<Ride?> Function() action, String failureNote) async {
     final updated = await action();
@@ -50,6 +77,10 @@ class _DriverActiveRideScreenState extends State<DriverActiveRideScreen> {
       return;
     }
     setState(() {});
+    // Re-read the feed so the map moves to where the backend now says the
+    // driver is, rather than to where this screen assumed it would be.
+    await _tracking?.pollOnce();
+    if (!mounted) return;
     showSnack(context, 'Location sent: ${ping.latitude}, ${ping.longitude}');
   }
 
@@ -129,6 +160,7 @@ class _DriverActiveRideScreenState extends State<DriverActiveRideScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<DriverRidesController>();
+    final track = context.watch<RideTrackingController>().track;
     final theme = Theme.of(context);
     final action = _primaryAction(controller);
 
@@ -172,6 +204,15 @@ class _DriverActiveRideScreenState extends State<DriverActiveRideScreen> {
             ErrorPanel(
               message: controller.error!,
               onRetry: controller.clearError,
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          if (track != null) ...[
+            RideMapView(
+              map: track.map,
+              pickupLabel: _ride.pickupAddress,
+              dropoffLabel: _ride.dropoffAddress,
             ),
             const SizedBox(height: 12),
           ],

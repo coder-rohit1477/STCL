@@ -6,6 +6,8 @@ import 'package:stcl_mobile/features/guardian/guardian_controller.dart';
 import 'package:stcl_mobile/features/guardian/guardian_repository.dart';
 import 'package:stcl_mobile/features/notifications/notifications_controller.dart';
 import 'package:stcl_mobile/features/notifications/notifications_repository.dart';
+import 'package:stcl_mobile/features/payments/payments_controller.dart';
+import 'package:stcl_mobile/features/payments/payments_repository.dart';
 import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
 import 'package:stcl_mobile/features/safety/safety_repository.dart';
@@ -23,6 +25,8 @@ typedef Controllers = ({
   SosController sos,
   NotificationsController notifications,
   GuardianController guardian,
+  PaymentsController payments,
+  SubscriptionsController subscriptions,
 });
 
 /// Pump a single screen with the ride controllers wired to [fake].
@@ -45,6 +49,9 @@ Future<Controllers> pumpScreen(
     NotificationsRepository(client),
   );
   final guardianController = GuardianController(GuardianRepository(client));
+  final paymentsRepository = PaymentsRepository(client);
+  final paymentsController = PaymentsController(paymentsRepository);
+  final subscriptionsController = SubscriptionsController(paymentsRepository);
 
   // The tracking controller owns a periodic timer, and the test framework fails
   // a test that leaves one pending. Disposing it here cancels the timer no
@@ -63,6 +70,8 @@ Future<Controllers> pumpScreen(
         ChangeNotifierProvider.value(value: sosController),
         ChangeNotifierProvider.value(value: notificationsController),
         ChangeNotifierProvider.value(value: guardianController),
+        ChangeNotifierProvider.value(value: paymentsController),
+        ChangeNotifierProvider.value(value: subscriptionsController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -78,6 +87,8 @@ Future<Controllers> pumpScreen(
     sos: sosController,
     notifications: notificationsController,
     guardian: guardianController,
+    payments: paymentsController,
+    subscriptions: subscriptionsController,
   );
 }
 

@@ -173,6 +173,63 @@ Every role has a bell in the app bar with an unread badge. A completed ride
 produces six notifications for the student, and guardians who opted in get their
 own copies worded for a third party.
 
+### Map and visual tracking (Phase 4)
+
+The student's active-ride screen now leads with a map. So does the driver's, and
+so does the guardian's — all three read the **same** `GET /rides/<id>/track/`
+feed, so they cannot disagree.
+
+What to point at:
+
+- the **route drawn** with pickup, destination and driver markers, the travelled
+  part of the route brighter than the rest
+- the **badge in the corner**: "Google Maps" when a key is configured, "Preview
+  map" when not. It never says Google unless a Google image is what loaded.
+- **ETA** and **remaining distance**, both from the server, with the footer
+  "ETA is estimated from a fixed average speed, not traffic."
+- tap *Send location* on the driver screen and watch the marker move on the
+  student's — the movement is a persisted ping being re-read, not an animation
+
+Set `GOOGLE_MAPS_API_KEY` in `backend/api/.env` to switch every client to real
+Google Static Maps images with no client change; unset it and every client falls
+back. The map layer sits on top of Phase 2's tracking service and did not replace
+it.
+
+### Payment (Phase 4)
+
+After a ride completes, the student's screen offers **Pay ₹259.08** — the fare
+fixed at booking, not recalculated.
+
+1. tap it: fare summary, method picker, and a plain "Test mode — no real money
+   moves" notice
+2. tap **Pay**: the app calls `POST /rides/<id>/pay/`, which opens an order
+   server-side. The app never states an amount.
+3. the sandbox provider issues a **genuine signature**, the backend verifies it
+   with HMAC-SHA256, and only then is the payment PAID
+4. a receipt appears with the reference the backend issued
+   (`STCL-PAY-000001`), and the ride screen now shows the receipt instead of
+   another chance to pay
+
+Worth showing: the payment did **not** move the ride, and the ride completing did
+not create a payment. They are separate state machines on purpose.
+
+### Monthly commute (Phase 4)
+
+Student dashboard → **Monthly commute** → *Set up a plan*:
+
+1. pick a route and days (MON–FRI preselected) and a pickup time
+2. the monthly price appears live from `POST /subscriptions/quote/` — 40 rides
+   at a 25% discount, all fixed arithmetic
+3. tap **Pay … and activate**: the plan is created **PENDING**, the payment is
+   verified, and *the server* flips it to ACTIVE. The app then re-reads the plan
+   rather than assuming.
+4. book a ride on that route and open payment: the screen offers **Use my plan
+   instead**, which settles the ride with `method=SUBSCRIPTION` at ₹0.00 and
+   decrements the plan's remaining rides
+
+Say plainly that billing is not automatic: one test payment activates one month,
+with no mandate and no renewal.
+
 ## Verifying the same flow from the terminal
 
 Useful if you want to show that the API, not the app, is the authority:
@@ -225,25 +282,76 @@ curl -s $API/notifications/   -H "Authorization: Bearer $G"   # guardian inbox
 # The ride is untouched by the alert:
 curl -s $API/rides/$RID/ -H "Authorization: Bearer $S2"
 curl -s -X POST $API/driver/rides/$RID/complete/ -H "Authorization: Bearer $D"
+
+# --- Phase 4: payment, verified server-side ---
+# Note there is no request body: the amount comes from the ride, not the client.
+ORDER=$(curl -s -X POST $API/rides/$RID/pay/ -H "Authorization: Bearer $S2")
+PAY=$(echo "$ORDER" | python3 -c 'import json,sys;print(json.load(sys.stdin)["payment"]["id"])')
+
+# A forged signature is rejected — and the attempt is recorded as FAILED.
+curl -s -X POST $API/payments/$PAY/verify/ -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $S2" \
+  -d '{"razorpay_payment_id":"pay_forged","razorpay_signature":"nonsense"}'
+
+# The sandbox provider signs the real order, and the backend verifies it.
+curl -s -X POST $API/payments/$PAY/demo-complete/ -H "Authorization: Bearer $S2"
+curl -s $API/payments/ -H "Authorization: Bearer $S2"
+
+# --- Phase 4: monthly plan, activated only by a verified payment ---
+curl -s -X POST $API/subscriptions/quote/ -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $S2" -d '{
+  "pickup_address":"MUJ — Main Gate","pickup_latitude":"26.843100","pickup_longitude":"75.565100",
+  "dropoff_address":"Vaishali Nagar","dropoff_latitude":"26.909700","dropoff_longitude":"75.742500"}'
+
+PLAN=$(curl -s -X POST $API/subscriptions/ -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $S2" -d '{
+  "pickup_address":"MUJ — Main Gate","pickup_latitude":"26.843100","pickup_longitude":"75.565100",
+  "dropoff_address":"Vaishali Nagar","dropoff_latitude":"26.909700","dropoff_longitude":"75.742500",
+  "weekdays":["MON","WED","FRI"],"pickup_time":"08:30"}')
+PLAN_PAY=$(echo "$PLAN" | python3 -c 'import json,sys;print(json.load(sys.stdin)["order"]["payment"]["id"])')
+
+curl -s $API/subscriptions/active/ -H "Authorization: Bearer $S2"   # 404 — still PENDING
+curl -s -X POST $API/payments/$PLAN_PAY/demo-complete/ -H "Authorization: Bearer $S2"
+curl -s $API/subscriptions/active/ -H "Authorization: Bearer $S2"   # now ACTIVE
 ```
 
 There is also a scripted 28-check verification of the whole Phase 3 surface —
 permissions, revocation, isolation and the ride invariant — in the Phase 3
-report.
+report, and a **78-check** Phase 4 run:
+
+```bash
+make verify-phase4        # needs a running backend and a seeded database
+```
+
+It walks both Phase 4 flows end to end over real HTTP and additionally proves
+that a client cannot choose its own amount, cannot reach PAID without a verifying
+signature, cannot read another student's payments or plans, that a revoked
+guardian loses the map along with the location, and that `rideTransitions` is
+byte-for-byte what Phase 0 locked.
 
 ## Not in this phase
 
 Be explicit about these if asked — none of them are implemented:
 
-- No Google Maps. Locations are a curated list of real coordinates
-  (`apps/mobile/lib/features/rides/models/place.dart`); the API already takes
-  latitude/longitude, so a map picker slots in without backend changes.
+- **Google Maps is configured but unproven.** With `GOOGLE_MAPS_API_KEY` set,
+  the backend builds real Google Static Maps URLs and the app renders them. No
+  key was available to test against, so what has actually been *seen* working is
+  the labelled **"Preview map"** fallback. Do not claim the Google path works.
+  Locations are still a curated list of real coordinates
+  (`apps/mobile/lib/features/rides/models/place.dart`) — there is no map picker
+  and no interactive pan/zoom map.
 - No **real** GPS. Driver location is a *controlled simulation*: the server
   computes each next point from the ride's route and persists it. The driver
   screen labels the feed `SIMULATED` and the student's card says so too. The
   real-device endpoint (`POST /driver/rides/<id>/location/`) exists and is
   tested, but nothing reads a phone's GPS sensor.
-- No Razorpay. The fare is calculated and stored; **no payment is taken**.
+- **No real money.** Payments run against a sandbox provider that signs and
+  verifies with the same HMAC scheme Razorpay uses. The Razorpay HTTP client
+  exists and is used when a `rzp_test_` key is configured, but it has never been
+  run against Razorpay's servers — no key was available. A `rzp_live_` key is
+  refused outright.
+- **No recurring billing.** A monthly plan is activated by one test payment and
+  runs for one month. No mandate, no auto-renewal, no second charge.
 - No Firebase Cloud Messaging. Six `Notification` rows are written per completed
   ride and `pushed_at` stays null — nothing is pushed. Clients poll.
 - No admin panel screens for verification, monitoring or complaints.

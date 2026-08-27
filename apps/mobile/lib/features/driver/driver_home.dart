@@ -134,7 +134,8 @@ class _DriverHomeState extends State<DriverHome> {
 
           const SizedBox(height: 20),
           Text(
-            'Navigation and maps are not part of this prototype phase.',
+            'A ride map appears once you accept. Turn-by-turn navigation is '
+            'not part of this prototype phase.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.outline,

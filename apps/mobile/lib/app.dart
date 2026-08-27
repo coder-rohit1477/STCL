@@ -11,6 +11,8 @@ import 'features/guardian/guardian_repository.dart';
 import 'features/notifications/notifications_controller.dart';
 import 'features/notifications/notifications_repository.dart';
 import 'features/notifications/notifications_screen.dart';
+import 'features/payments/payments_controller.dart';
+import 'features/payments/payments_repository.dart';
 import 'features/rides/ride_controllers.dart';
 import 'features/rides/rides_repository.dart';
 import 'features/safety/safety_repository.dart';
@@ -30,6 +32,7 @@ class StclApp extends StatelessWidget {
     final safety = SafetyRepository(client);
     final notifications = NotificationsRepository(client);
     final guardians = GuardianRepository(client);
+    final payments = PaymentsRepository(client);
 
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
@@ -51,6 +54,10 @@ class StclApp extends StatelessWidget {
           create: (_) => NotificationsController(notifications),
         ),
         ChangeNotifierProvider(create: (_) => GuardianController(guardians)),
+        ChangeNotifierProvider(create: (_) => PaymentsController(payments)),
+        ChangeNotifierProvider(
+          create: (_) => SubscriptionsController(payments),
+        ),
       ],
       child: MaterialApp(
         title: 'STCL',

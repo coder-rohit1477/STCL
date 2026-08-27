@@ -315,6 +315,14 @@ class RideTrackSerializer(serializers.Serializer):
     distance_remaining_km = serializers.DecimalField(
         max_digits=8, decimal_places=2, allow_null=True
     )
+
+    # --- Phase 4: map + ETA, layered on the same tracking data -------------
+    eta_minutes = serializers.IntegerField(allow_null=True)
+    eta_basis = serializers.CharField(
+        help_text="How the ETA was derived. Never traffic-aware in this phase."
+    )
+    route_distance_km = serializers.DecimalField(max_digits=8, decimal_places=2)
+    map = serializers.DictField()
     updated_at = serializers.DateTimeField()
 
 

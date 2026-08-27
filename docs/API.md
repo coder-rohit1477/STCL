@@ -33,6 +33,17 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | GET | `/sos/` | Alerts I can see |
 | GET | `/sos/<id>/` | One alert with its delivery trail |
 | POST | `/sos/<id>/resolve/` | Stand down my own alert |
+| POST | `/rides/<id>/pay/` | Open a checkout order for a ride |
+| POST | `/rides/<id>/pay/subscription/` | Settle a ride with my active plan |
+| GET | `/payments/` | My payments, newest first |
+| GET | `/payments/<id>/` | One of my payments (receipt) |
+| POST | `/payments/<id>/verify/` | Verify a gateway result server-side |
+| POST | `/payments/<id>/fail/` | Record an abandoned or declined checkout |
+| POST | `/payments/<id>/demo-complete/` | Sandbox-only: complete without a checkout |
+| POST | `/subscriptions/quote/` | Monthly price preview for a route |
+| GET/POST | `/subscriptions/` | List / start monthly plans |
+| GET | `/subscriptions/active/` | My active plan, or 404 |
+| DELETE | `/subscriptions/<id>/` | Cancel a plan |
 
 ## Driver
 
@@ -293,6 +304,20 @@ driver, 404 for anyone else:
   },
   "trail": [],
   "distance_remaining_km": "1.50",
+  "eta_minutes": 4,
+  "eta_basis": "ESTIMATE_FIXED_SPEED",
+  "route_distance_km": "19.09",
+  "map": {
+    "mode": "CANVAS",
+    "is_google": false,
+    "static_url": null,
+    "canvas": {
+      "pickup": {"x": 0.12, "y": 0.88},
+      "dropoff": {"x": 0.88, "y": 0.12},
+      "driver": {"x": 0.19, "y": 0.81},
+      "trail": [{"x": 0.12, "y": 0.88}, {"x": 0.19, "y": 0.81}]
+    }
+  },
   "updated_at": "2026-08-27T16:12:10Z"
 }
 ```
@@ -402,3 +427,130 @@ their guardians who opted in — the guardian's copy is worded for a third party
 **No push is sent**: `pushed_at` stays null until Firebase Cloud Messaging is
 integrated. `POST /notifications/devices/` stores a token for that phase and
 enables nothing today. Clients poll.
+
+## Maps and ETA
+
+The `map` block on a tracking response is a **rendering hint, not a source of
+truth**. It adds no new facts: every point in it is projected from the same
+persisted pings, pickup and dropoff coordinates the rest of the payload already
+carries. A client that ignores `map` entirely still sees the whole ride.
+
+| `mode` | When | What the client draws |
+|---|---|---|
+| `GOOGLE_STATIC` | `GOOGLE_MAPS_API_KEY` is set | the `static_url` image, from Google |
+| `CANVAS` | no key configured | a hand-drawn route from `canvas` geometry |
+
+`canvas` coordinates are normalised to 0..1 with latitude flipped (so y grows
+downward, as screens do) and a 12% margin, computed server-side so every client
+draws the same picture. `driver` is null until the first ping.
+
+The fallback is labelled **"Preview map"** in the app and never carries Google's
+name or logo. `is_google` is what the client keys off; `mode` is for logs and
+tests.
+
+`eta_minutes` is `distance_remaining / 22 km/h`, rounded up, and
+`eta_basis` says so: `ESTIMATE_FIXED_SPEED`. It is **not** traffic-aware, and
+there is no code path that could make it so — no Directions API call, no
+historical speed data. `route_distance_km` is the whole pickup→dropoff haversine
+distance, for context next to the remaining distance.
+
+## Payments
+
+Fixed pricing, sandbox gateway, server-side verification. No surge, no dynamic
+or AI pricing — the amount is always the ride's stored `fare_amount` or the
+plan's stored monthly price.
+
+### Opening and settling a ride payment
+
+```
+POST /rides/<id>/pay/        →  201  { payment, order_id, amount_minor,
+                                        currency, public_key, provider,
+                                        is_sandbox, demo_completion_available }
+POST /payments/<id>/verify/  →  200  the payment, now PAID
+     { "razorpay_payment_id": "...", "razorpay_signature": "...",
+       "method": "UPI" }
+```
+
+**No request body anywhere in this API accepts an amount.** `POST /rides/<id>/pay/`
+takes no body at all — the amount comes from the ride. `verify` takes a gateway
+id and a signature and nothing else: no amount, no state, no "success" flag.
+There is no field a client could set to pay less or to declare itself paid.
+
+`public_key` is the gateway's **publishable** key. The secret lives in
+`RAZORPAY_KEY_SECRET` on the server, is used only to compute an HMAC, and appears
+in no serializer, no response and no log line.
+
+### Verification
+
+`razorpay_signature` must be `HMAC-SHA256(secret, "<order_id>|<payment_id>")`,
+compared with `hmac.compare_digest`. A mismatch:
+
+1. records the payment as **FAILED** with the reason, and notifies the student;
+2. **commits that record**, then
+3. returns **400**.
+
+The ordering matters. An earlier draft wrapped the whole endpoint in
+`transaction.atomic` and raised on rejection, which rolled the FAILED row back
+and left the payment at PENDING — a forged attempt left no trace. It is now
+recorded inside the transaction and reported after the commit, and
+`verify_phase4.py` checks exactly that.
+
+### Payment states
+
+```
+PENDING ──► PAID ──► REFUNDED
+   └────► FAILED
+```
+
+A separate machine from the ride's, deliberately: **no payment outcome ever
+moves a ride, and no ride transition ever moves a payment.** A ride completes
+whether or not it has been paid for; a failed payment leaves the ride exactly
+where it was. `verify_phase4.py` asserts the ride payload is unchanged across a
+payment.
+
+### Sandbox and `demo-complete`
+
+`POST /payments/<id>/demo-complete/` is not a bypass. It asks the sandbox
+provider for a **genuine signature** over the real order and payment ids, then
+runs the same `verify` path as any other payment — including the same rejection
+branch if the signature is wrong. With a live gateway configured
+(`RAZORPAY_KEY_ID` starting `rzp_live_`) the app refuses to start, and with a
+test key the endpoint returns **400**: there is no shortcut to PAID.
+
+### What is never stored
+
+`payments_payment` has 20 columns and none of them is a card number, an expiry,
+a CVV, a UPI VPA or any other raw credential. The gateway holds those; STCL
+stores an order id, a payment id, a signature and an outcome. A schema-wide
+search for `%card%`, `%cvv%`, `%pan%` and `%secret%` column names returns **0
+rows**.
+
+## Subscriptions (monthly commute)
+
+```
+PENDING ──► ACTIVE ──► EXPIRED
+   │           └─────► CANCELLED
+   └────► CANCELLED
+```
+
+`POST /subscriptions/` creates a plan **PENDING** and opens a payment for it. The
+plan becomes ACTIVE only when that payment verifies — activation happens inside
+`verify_payment`, server-side, never on a client's word. The monthly price is
+`per-ride fare × 40 × 0.75`, all fixed inputs.
+
+A plan `covers` a ride when it is ACTIVE, has rides remaining, the ride's pickup
+date falls inside the period, and both endpoints are within **250 m** of the
+plan's route. Route matching is by **coordinates**, not address strings — an
+address is a label a student typed, and "Vaishali Nagar" and "Vaishali Nagar,
+Jaipur" are the same commute. The duplicate-plan guard uses the same notion, so
+a student cannot hold two plans for one route.
+
+`POST /rides/<id>/pay/subscription/` settles a covered ride: it writes a PAID
+payment with `method=SUBSCRIPTION` and amount `0.00`, and increments
+`rides_used`. A ride a plan covers **refuses** a gateway order (400) — there is
+nothing to charge.
+
+Expiry is lazy: a plan past `period_end` is moved to EXPIRED on the next read,
+so no scheduler is required. **Billing is not automatic** — one test payment
+activates one month. There is no recurring mandate, no auto-renewal, and nothing
+in this prototype charges anyone a second time.

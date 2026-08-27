@@ -120,6 +120,16 @@ Map<String, dynamic> trackJson({
       'latest': trail.isEmpty ? null : trail.last,
       'trail': trail,
       'distance_remaining_km': trail.isEmpty ? null : '8.40',
+      'eta_minutes': trail.isEmpty ? null : 23,
+      'eta_basis': 'ESTIMATE_FIXED_SPEED',
+      'route_distance_km': '19.09',
+      'map': mapJson(
+        driver: trail.isEmpty ? null : const {'x': 0.5, 'y': 0.5},
+        trail: [
+          for (var index = 0; index < trail.length; index++)
+            {'x': 0.2 + index * 0.1, 'y': 0.3 + index * 0.05},
+        ],
+      ),
       'updated_at': '2026-08-27T16:00:00Z',
     };
 
@@ -430,6 +440,13 @@ void main() {
       expect(find.byKey(const Key('live-tracking-card')), findsOneWidget);
       expect(find.text('26.868075, 75.631625'), findsOneWidget);
       expect(find.text('8.40 km'), findsOneWidget);
+      // The guardian's map is the same widget the student sees, from the same
+      // feed — and it pushes the driver card below the fold.
+      expect(find.byKey(const Key('ride-map')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('guardian-driver-card')),
+        200,
+      );
       expect(find.byKey(const Key('guardian-driver-card')), findsOneWidget);
     });
 

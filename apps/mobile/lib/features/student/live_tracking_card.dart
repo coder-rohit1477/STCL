@@ -5,10 +5,10 @@ import '../rides/models/ride_track.dart';
 
 /// The student's live view of where their driver is.
 ///
-/// There is no map in this phase, so the driver's position is shown as
-/// coordinates, a progress bar along the current leg, and the distance still to
-/// go. Every value here came from a poll of `GET /rides/<id>/track/` — the card
-/// never animates a driver forward on its own.
+/// Sits under the map and carries the numbers the map cannot show: the ETA,
+/// the distance still to go, the driver's coordinates and how many updates have
+/// arrived. Every value here came from a poll of `GET /rides/<id>/track/` — the
+/// card never animates a driver forward on its own.
 class LiveTrackingCard extends StatelessWidget {
   const LiveTrackingCard({
     required this.track,
@@ -121,6 +121,28 @@ class LiveTrackingCard extends StatelessWidget {
               ],
             ),
           ),
+          if (track.etaLabel != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'ETA',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.outline,
+                    ),
+                  ),
+                  Text(
+                    track.etaLabel!,
+                    key: const Key('eta-value'),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (track.distanceRemainingKm != null)
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -174,12 +196,23 @@ class LiveTrackingCard extends StatelessWidget {
         key: const Key('trail-count'),
         style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
       ),
+      // Two separate disclosures: a real device ping must not pick up a
+      // simulation label just because the ETA is an estimate.
       if (latest.isSimulated)
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
             'Location feed is simulated in this prototype.',
             key: const Key('simulated-notice'),
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
+          ),
+        ),
+      if (track.etaIsEstimate && track.etaMinutes != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            'ETA is estimated from a fixed average speed, not traffic.',
+            key: const Key('eta-basis-notice'),
             style: theme.textTheme.bodySmall?.copyWith(color: scheme.outline),
           ),
         ),

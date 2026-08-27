@@ -39,6 +39,8 @@ ENUM_KEYS = [
     "sosStates",
     "complaintStates",
     "alertChannels",
+    "weekdays",
+    "mapModes",
 ]
 
 

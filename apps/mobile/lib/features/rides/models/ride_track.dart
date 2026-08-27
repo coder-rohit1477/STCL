@@ -1,5 +1,83 @@
 import '../../../core/domain/generated.dart';
 
+/// Drawable route geometry, normalised to 0..1 by the backend.
+///
+/// The client paints these; it never computes a position itself.
+class MapPoint {
+  const MapPoint({required this.x, required this.y});
+
+  factory MapPoint.fromJson(Map<String, dynamic> json) => MapPoint(
+        x: (json['x'] as num).toDouble(),
+        y: (json['y'] as num).toDouble(),
+      );
+
+  final double x;
+  final double y;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapPoint && other.x == x && other.y == y;
+
+  @override
+  int get hashCode => Object.hash(x, y);
+}
+
+/// How the route should be drawn, and the geometry for it.
+///
+/// [mode] is the backend's decision, based on whether a Google Maps key is
+/// configured. The client must not claim Google when [isGoogle] is false.
+class RideMap {
+  const RideMap({
+    required this.mode,
+    required this.isGoogle,
+    required this.canvas,
+    this.staticUrl,
+  });
+
+  factory RideMap.fromJson(Map<String, dynamic> json) => RideMap(
+        mode: MapMode.fromWire(json['mode'] as String),
+        isGoogle: json['is_google'] as bool? ?? false,
+        staticUrl: json['static_url'] as String?,
+        canvas: CanvasRoute.fromJson(json['canvas'] as Map<String, dynamic>),
+      );
+
+  final MapMode mode;
+
+  /// True only when the backend produced a real Google Static Maps URL.
+  final bool isGoogle;
+
+  final String? staticUrl;
+  final CanvasRoute canvas;
+
+  bool get canRenderGoogle => isGoogle && (staticUrl?.isNotEmpty ?? false);
+}
+
+/// The fallback route, as normalised points.
+class CanvasRoute {
+  const CanvasRoute({
+    required this.pickup,
+    required this.dropoff,
+    this.driver,
+    this.trail = const [],
+  });
+
+  factory CanvasRoute.fromJson(Map<String, dynamic> json) => CanvasRoute(
+        pickup: MapPoint.fromJson(json['pickup'] as Map<String, dynamic>),
+        dropoff: MapPoint.fromJson(json['dropoff'] as Map<String, dynamic>),
+        driver: json['driver'] == null
+            ? null
+            : MapPoint.fromJson(json['driver'] as Map<String, dynamic>),
+        trail: (json['trail'] as List<dynamic>? ?? [])
+            .map((row) => MapPoint.fromJson(row as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final MapPoint pickup;
+  final MapPoint dropoff;
+  final MapPoint? driver;
+  final List<MapPoint> trail;
+}
+
 /// One persisted driver location sample.
 ///
 /// [isSimulated] distinguishes the demo feed from a real device, but both
@@ -24,7 +102,7 @@ class LocationPing {
   final DateTime recordedAt;
   final bool isSimulated;
 
-  /// "26.8431, 75.5651" — what the UI shows in place of a map this phase.
+  /// "26.8431, 75.5651" — shown beside the map as the exact position.
   String get coordinates => '$latitude, $longitude';
 }
 
@@ -62,9 +140,13 @@ class RideTrack {
     required this.legProgress,
     required this.trail,
     required this.updatedAt,
+    required this.map,
+    required this.etaBasis,
+    required this.routeDistanceKm,
     this.leg,
     this.latest,
     this.distanceRemainingKm,
+    this.etaMinutes,
   });
 
   factory RideTrack.fromJson(Map<String, dynamic> json) {
@@ -82,6 +164,10 @@ class RideTrack {
           .map((row) => LocationPing.fromJson(row as Map<String, dynamic>))
           .toList(),
       distanceRemainingKm: json['distance_remaining_km'] as String?,
+      etaMinutes: json['eta_minutes'] as int?,
+      etaBasis: json['eta_basis'] as String? ?? 'ESTIMATE_FIXED_SPEED',
+      routeDistanceKm: json['route_distance_km'] as String? ?? '0.00',
+      map: RideMap.fromJson(json['map'] as Map<String, dynamic>),
       updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
     );
   }
@@ -102,10 +188,25 @@ class RideTrack {
   final List<LocationPing> trail;
 
   final String? distanceRemainingKm;
+
+  /// Minutes to arrival, or null when there is nothing to estimate.
+  final int? etaMinutes;
+
+  /// How the ETA was derived. Never traffic-aware in this phase.
+  final String etaBasis;
+
+  final String routeDistanceKm;
+  final RideMap map;
   final DateTime updatedAt;
 
   bool get hasLocation => latest != null;
 
   /// True once the ride can no longer change — polling should stop.
   bool get isFinished => terminalRideStates.contains(state);
+
+  /// "8 min" — or null when no estimate is available.
+  String? get etaLabel => etaMinutes == null ? null : '$etaMinutes min';
+
+  /// Whether the ETA came from anything traffic-aware. It did not.
+  bool get etaIsEstimate => etaBasis.startsWith('ESTIMATE');
 }

@@ -31,6 +31,9 @@ String _two(int value) => value.toString().padLeft(2, '0');
 /// "12:05" in 24-hour form.
 String clockTime(DateTime when) => '${_two(when.hour)}:${_two(when.minute)}';
 
+/// "26 Aug" — a date with no time, for periods and schedules.
+String friendlyDate(DateTime when) => '${when.day} ${_months[when.month - 1]}';
+
 /// "26 Aug, 12:05", or "Today, 12:05" when it falls on [relativeTo].
 String friendlyDateTime(DateTime when, {DateTime? relativeTo}) {
   final now = relativeTo ?? DateTime.now();

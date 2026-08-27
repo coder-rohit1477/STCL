@@ -7,6 +7,7 @@ import '../../shared/feedback.dart';
 import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
+import '../maps/ride_map_view.dart';
 import '../rides/models/ride.dart';
 import '../student/live_tracking_card.dart';
 import 'guardian_controller.dart';
@@ -108,6 +109,15 @@ class _GuardianRideScreenState extends State<GuardianRideScreen> {
               ],
             ),
             const SizedBox(height: 16),
+            // Same tracking source as the student's screen, same map widget.
+            if (track != null) ...[
+              RideMapView(
+                map: track.map,
+                pickupLabel: ride.pickupAddress,
+                dropoffLabel: ride.dropoffAddress,
+              ),
+              const SizedBox(height: 12),
+            ],
             if (controller.trackDenied != null) ...[
               _LocationDenied(message: controller.trackDenied!),
               const SizedBox(height: 12),

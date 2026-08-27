@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from accounts import services as accounts_services
 from core import domain
 from core.permissions import IsDriver, IsGuardian, IsStudent, IsVerifiedDriver
-from rides import services, tracking
+from rides import maps, services, tracking
 from rides.models import Ride
 from rides.serializers import (
     CancelRideSerializer,
@@ -481,6 +481,11 @@ class RideTrackView(APIView):
             "latest": LocationPingSerializer(latest).data if latest else None,
             "trail": LocationPingSerializer(trail, many=True).data,
             "distance_remaining_km": remaining,
+            # Phase 4: drawable geometry and an estimate, from the same pings.
+            "eta_minutes": maps.eta_minutes(remaining),
+            "eta_basis": "ESTIMATE_FIXED_SPEED",
+            "route_distance_km": maps.route_distance_km(ride),
+            "map": maps.build_map(ride, latest, trail),
             "updated_at": ride.updated_at,
         }
         return Response(RideTrackSerializer(payload).data)

@@ -97,15 +97,17 @@ export const paymentMethodsLabels: Readonly<Record<PaymentMethod, string>> = {
   SUBSCRIPTION: "Covered by subscription",
 };
 
-export type SubscriptionState = "ACTIVE" | "EXPIRED" | "CANCELLED";
+export type SubscriptionState = "PENDING" | "ACTIVE" | "EXPIRED" | "CANCELLED";
 
 export const subscriptionStates: ReadonlyArray<{ value: SubscriptionState; label: string }> = [
+  { value: "PENDING", label: "Awaiting payment" },
   { value: "ACTIVE", label: "Active" },
   { value: "EXPIRED", label: "Expired" },
   { value: "CANCELLED", label: "Cancelled" },
 ] as const;
 
 export const subscriptionStatesLabels: Readonly<Record<SubscriptionState, string>> = {
+  PENDING: "Awaiting payment",
   ACTIVE: "Active",
   EXPIRED: "Expired",
   CANCELLED: "Cancelled",
@@ -171,6 +173,40 @@ export const alertChannelsLabels: Readonly<Record<AlertChannel, string>> = {
   PUSH: "Push notification",
   SMS: "SMS",
   CALL: "Phone call",
+};
+
+export type Weekday = "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
+
+export const weekdays: ReadonlyArray<{ value: Weekday; label: string }> = [
+  { value: "MON", label: "Monday" },
+  { value: "TUE", label: "Tuesday" },
+  { value: "WED", label: "Wednesday" },
+  { value: "THU", label: "Thursday" },
+  { value: "FRI", label: "Friday" },
+  { value: "SAT", label: "Saturday" },
+  { value: "SUN", label: "Sunday" },
+] as const;
+
+export const weekdaysLabels: Readonly<Record<Weekday, string>> = {
+  MON: "Monday",
+  TUE: "Tuesday",
+  WED: "Wednesday",
+  THU: "Thursday",
+  FRI: "Friday",
+  SAT: "Saturday",
+  SUN: "Sunday",
+};
+
+export type MapMode = "GOOGLE_STATIC" | "CANVAS";
+
+export const mapModes: ReadonlyArray<{ value: MapMode; label: string }> = [
+  { value: "GOOGLE_STATIC", label: "Google Maps" },
+  { value: "CANVAS", label: "Preview map" },
+] as const;
+
+export const mapModesLabels: Readonly<Record<MapMode, string>> = {
+  GOOGLE_STATIC: "Google Maps",
+  CANVAS: "Preview map",
 };
 
 export const rideTransitions: Readonly<Record<RideState, ReadonlyArray<RideState>>> = {

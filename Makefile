@@ -14,7 +14,7 @@ PG_BIN := /opt/homebrew/opt/postgresql@18/bin
         test test-all test-backend test-admin test-mobile lint lint-backend \
         lint-admin lint-mobile lint-scripts format migrate migrations \
         superuser gen \
-        verify-phase3 \
+        verify-phase3 verify-phase4 \
         gen-check clean
 
 help: ## Show this help
@@ -94,6 +94,9 @@ format: ## Format backend code
 
 verify-phase3: ## Run the Phase 3 acceptance checks (needs a running backend)
 	@python3 scripts/verify_phase3.py
+
+verify-phase4: ## Run the Phase 4 acceptance checks (needs a running backend)
+	@python3 scripts/verify_phase4.py
 
 gen: ## Regenerate the shared domain constants
 	@python3 scripts/gen_shared.py

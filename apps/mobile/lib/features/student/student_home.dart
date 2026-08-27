@@ -6,6 +6,9 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../auth/session.dart';
+import '../payments/payment_history_screen.dart';
+import '../payments/payments_controller.dart';
+import '../payments/subscription_screen.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import 'book_ride_screen.dart';
@@ -29,11 +32,21 @@ class _StudentHomeState extends State<StudentHome> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<StudentRidesController>().refresh();
+      // The plan tile needs to know whether one is already running.
+      context.read<SubscriptionsController>().refresh();
+      context.read<PaymentsController>().refreshHistory();
     });
   }
 
-  Future<void> _refresh() => context.read<StudentRidesController>().refresh();
+  Future<void> _refresh() async {
+    await context.read<StudentRidesController>().refresh();
+    if (!mounted) return;
+    await context.read<SubscriptionsController>().refresh();
+    if (!mounted) return;
+    await context.read<PaymentsController>().refreshHistory();
+  }
 
   void _open(Widget screen) {
     Navigator.of(context)
@@ -46,8 +59,11 @@ class _StudentHomeState extends State<StudentHome> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<StudentRidesController>();
+    final plans = context.watch<SubscriptionsController>();
+    final payments = context.watch<PaymentsController>();
     final name = context.watch<Session>().fullName ?? 'there';
     final active = controller.activeRide;
+    final plan = plans.active;
 
     return RefreshIndicator(
       onRefresh: _refresh,
@@ -101,6 +117,35 @@ class _StudentHomeState extends State<StudentHome> {
                   title: 'Schedule',
                   subtitle: 'Plan a later ride',
                   onTap: () => _open(const BookRideScreen()),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _ActionTile(
+                  key: const Key('monthly-commute-action'),
+                  icon: Icons.calendar_month,
+                  title: 'Monthly commute',
+                  subtitle: plan == null
+                      ? 'Save on daily trips'
+                      : '${plan.ridesRemaining ?? 0} rides left',
+                  onTap: () => _open(const SubscriptionScreen()),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _ActionTile(
+                  key: const Key('payments-action'),
+                  icon: Icons.receipt_long,
+                  title: 'Payments',
+                  subtitle: payments.history.isEmpty
+                      ? 'Nothing paid yet'
+                      : '${payments.history.length} '
+                          '${payments.history.length == 1 ? 'payment' : 'payments'}',
+                  onTap: () => _open(const PaymentHistoryScreen()),
                 ),
               ),
             ],

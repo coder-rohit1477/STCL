@@ -98,11 +98,65 @@ NOTIFICATION_VERIFICATION = "VERIFICATION"
 NOTIFICATION_SOS = "SOS"
 NOTIFICATION_ANNOUNCEMENT = "ANNOUNCEMENT"
 
+# --- Payment lifecycle -----------------------------------------------------
+# Independent of the ride machine: a payment outcome never moves a ride.
+PAYMENT_STATE_CHOICES = choices("paymentStates")
+PAYMENT_PENDING = "PENDING"
+PAYMENT_PAID = "PAID"
+PAYMENT_FAILED = "FAILED"
+PAYMENT_REFUNDED = "REFUNDED"
+
+PAYMENT_TRANSITIONS: dict[str, list[str]] = contract()["paymentTransitions"]
+TERMINAL_PAYMENT_STATES: list[str] = [
+    state for state, targets in PAYMENT_TRANSITIONS.items() if not targets
+]
+
+PAYMENT_METHOD_CHOICES = choices("paymentMethods")
+PAYMENT_METHOD_UPI = "UPI"
+PAYMENT_METHOD_CARD = "CARD"
+PAYMENT_METHOD_WALLET = "WALLET"
+PAYMENT_METHOD_SUBSCRIPTION = "SUBSCRIPTION"
+
+
+def can_transition_payment(current: str, target: str) -> bool:
+    return target in PAYMENT_TRANSITIONS.get(current, [])
+
+
+def allowed_payment_transitions(current: str) -> list[str]:
+    return list(PAYMENT_TRANSITIONS.get(current, []))
+
+
+# --- Subscription lifecycle ------------------------------------------------
+SUBSCRIPTION_STATE_CHOICES = choices("subscriptionStates")
+SUBSCRIPTION_PENDING = "PENDING"
+SUBSCRIPTION_ACTIVE = "ACTIVE"
+SUBSCRIPTION_EXPIRED = "EXPIRED"
+SUBSCRIPTION_CANCELLED = "CANCELLED"
+
+SUBSCRIPTION_TRANSITIONS: dict[str, list[str]] = contract()["subscriptionTransitions"]
+TERMINAL_SUBSCRIPTION_STATES: list[str] = [
+    state for state, targets in SUBSCRIPTION_TRANSITIONS.items() if not targets
+]
+
+
+def can_transition_subscription(current: str, target: str) -> bool:
+    return target in SUBSCRIPTION_TRANSITIONS.get(current, [])
+
+
+def allowed_subscription_transitions(current: str) -> list[str]:
+    return list(SUBSCRIPTION_TRANSITIONS.get(current, []))
+
+
+# --- Schedules and maps ----------------------------------------------------
+WEEKDAY_CHOICES = choices("weekdays")
+WEEKDAY_VALUES: list[str] = values("weekdays")
+
+MAP_MODE_CHOICES = choices("mapModes")
+MAP_MODE_GOOGLE_STATIC = "GOOGLE_STATIC"
+MAP_MODE_CANVAS = "CANVAS"
+
 # --- Other enum groups -----------------------------------------------------
 VERIFICATION_STATE_CHOICES = choices("verificationStates")
-PAYMENT_STATE_CHOICES = choices("paymentStates")
-PAYMENT_METHOD_CHOICES = choices("paymentMethods")
-SUBSCRIPTION_STATE_CHOICES = choices("subscriptionStates")
 COMPLAINT_STATE_CHOICES = choices("complaintStates")
 
 

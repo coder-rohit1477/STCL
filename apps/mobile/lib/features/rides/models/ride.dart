@@ -198,6 +198,8 @@ class Ride {
 
   bool get isCancelled => state == RideState.cancelled;
 
+  bool get isCompleted => state == RideState.completed;
+
   /// Whether the server says this transition is currently legal.
   bool allows(RideState target) => allowedTransitions.contains(target);
 

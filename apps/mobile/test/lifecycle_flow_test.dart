@@ -618,6 +618,10 @@ void main() {
         fake: fake,
       );
 
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('student-terminal-notice')),
+        200,
+      );
       expect(find.byKey(const Key('student-terminal-notice')), findsOneWidget);
       expect(
         find.textContaining('Your driver cancelled this ride'),

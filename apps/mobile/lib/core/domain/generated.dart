@@ -93,6 +93,7 @@ enum PaymentMethod {
 }
 
 enum SubscriptionState {
+  pending('PENDING', 'Awaiting payment'),
   active('ACTIVE', 'Active'),
   expired('EXPIRED', 'Expired'),
   cancelled('CANCELLED', 'Cancelled');
@@ -165,6 +166,37 @@ enum AlertChannel {
   static AlertChannel fromWire(String value) =>
       AlertChannel.values.firstWhere((e) => e.wire == value,
           orElse: () => throw ArgumentError('Unknown AlertChannel: $value'));
+}
+
+enum Weekday {
+  mon('MON', 'Monday'),
+  tue('TUE', 'Tuesday'),
+  wed('WED', 'Wednesday'),
+  thu('THU', 'Thursday'),
+  fri('FRI', 'Friday'),
+  sat('SAT', 'Saturday'),
+  sun('SUN', 'Sunday');
+
+  const Weekday(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static Weekday fromWire(String value) =>
+      Weekday.values.firstWhere((e) => e.wire == value,
+          orElse: () => throw ArgumentError('Unknown Weekday: $value'));
+}
+
+enum MapMode {
+  googleStatic('GOOGLE_STATIC', 'Google Maps'),
+  canvas('CANVAS', 'Preview map');
+
+  const MapMode(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static MapMode fromWire(String value) =>
+      MapMode.values.firstWhere((e) => e.wire == value,
+          orElse: () => throw ArgumentError('Unknown MapMode: $value'));
 }
 
 const Map<RideState, List<RideState>> rideTransitions = {

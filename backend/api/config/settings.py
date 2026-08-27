@@ -157,6 +157,12 @@ FCM_SERVER_KEY = os.environ.get("FCM_SERVER_KEY", "")
 
 STCL_DEMO_MODE = env_bool("STCL_DEMO_MODE", True)
 
+# Payments select their provider from the Razorpay keys above: a `rzp_test_` key
+# uses Razorpay in test mode, anything absent falls back to the local sandbox
+# provider. A live key is refused outright — see payments/providers/__init__.py.
+# Set False in a test that needs to swap providers mid-run.
+PAYMENTS_PROVIDER_CACHE = env_bool("PAYMENTS_PROVIDER_CACHE", True)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

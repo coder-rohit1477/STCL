@@ -39,6 +39,13 @@
     { "value": "FAILED", "label": "Failed" },
     { "value": "REFUNDED", "label": "Refunded" }
   ],
+  "$comment_payment": "A payment has its own lifecycle. It never moves a ride: rideTransitions is untouched by any payment outcome.",
+  "paymentTransitions": {
+    "PENDING": ["PAID", "FAILED"],
+    "PAID": ["REFUNDED"],
+    "FAILED": [],
+    "REFUNDED": []
+  },
   "paymentMethods": [
     { "value": "UPI", "label": "UPI" },
     { "value": "CARD", "label": "Card" },
@@ -46,9 +53,31 @@
     { "value": "SUBSCRIPTION", "label": "Covered by subscription" }
   ],
   "subscriptionStates": [
+    { "value": "PENDING", "label": "Awaiting payment" },
     { "value": "ACTIVE", "label": "Active" },
     { "value": "EXPIRED", "label": "Expired" },
     { "value": "CANCELLED", "label": "Cancelled" }
+  ],
+  "$comment_subscription": "A subscription starts PENDING and only becomes ACTIVE once a payment is verified server-side.",
+  "subscriptionTransitions": {
+    "PENDING": ["ACTIVE", "CANCELLED"],
+    "ACTIVE": ["EXPIRED", "CANCELLED"],
+    "EXPIRED": [],
+    "CANCELLED": []
+  },
+  "weekdays": [
+    { "value": "MON", "label": "Monday" },
+    { "value": "TUE", "label": "Tuesday" },
+    { "value": "WED", "label": "Wednesday" },
+    { "value": "THU", "label": "Thursday" },
+    { "value": "FRI", "label": "Friday" },
+    { "value": "SAT", "label": "Saturday" },
+    { "value": "SUN", "label": "Sunday" }
+  ],
+  "$comment_maps": "How the client is rendering the route. GOOGLE_STATIC needs a server-side API key; CANVAS is the labelled development fallback.",
+  "mapModes": [
+    { "value": "GOOGLE_STATIC", "label": "Google Maps" },
+    { "value": "CANVAS", "label": "Preview map" }
   ],
   "notificationKinds": [
     { "value": "RIDE_UPDATE", "label": "Ride update" },

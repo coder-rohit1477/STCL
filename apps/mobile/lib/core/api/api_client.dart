@@ -112,6 +112,15 @@ class ApiClient {
     return _asMap(decoded, 'POST', path);
   }
 
+  /// DELETE returning the updated resource, or an empty map for 204.
+  Future<Map<String, dynamic>> delete(
+    String path, [
+    Map<String, dynamic>? payload,
+  ]) async {
+    final decoded = await _send('DELETE', path, payload);
+    return _asMap(decoded, 'DELETE', path);
+  }
+
   Future<Object?> _send(
     String method,
     String path, [
@@ -125,6 +134,11 @@ class ApiClient {
             uri,
             headers: _headers,
             body: jsonEncode(payload ?? const <String, dynamic>{}),
+          ),
+        'DELETE' => await _http.delete(
+            uri,
+            headers: _headers,
+            body: payload == null ? null : jsonEncode(payload),
           ),
         _ => await _http.get(uri, headers: _headers),
       };
