@@ -18,7 +18,16 @@ import {
   type SosEvent,
 } from "../api/sos";
 import { dash, dateTime, relative } from "../ui/format";
-import { EmptyState, ErrorPanel, Facts, Loading, ScreenHead, StatePill, Tabs } from "../ui/primitives";
+import {
+  EmptyState,
+  ErrorPanel,
+  Facts,
+  Loading,
+  ScreenHead,
+  StaleBanner,
+  StatePill,
+  Tabs,
+} from "../ui/primitives";
 import { describeError, useEndpoint } from "../ui/useEndpoint";
 
 /** How often the queue re-reads. Emergencies should not go stale. */
@@ -36,7 +45,7 @@ export function SosScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { load, lastRead, refresh } = useEndpoint(
+  const { load, lastRead, staleError, refresh } = useEndpoint(
     useCallback(() => (view === "OPEN" ? fetchOpenAlerts() : fetchAllAlerts()), [view]),
     POLL_MS,
   );
@@ -74,6 +83,7 @@ export function SosScreen() {
       <Tabs options={VIEWS} active={view} onChange={setView} />
 
       {actionError && <ErrorPanel message={actionError} />}
+      {staleError && <StaleBanner message={staleError} onRetry={() => void refresh()} />}
       {load.status === "loading" && <Loading />}
       {load.status === "error" && (
         <ErrorPanel message={load.message} onRetry={() => void refresh()} />

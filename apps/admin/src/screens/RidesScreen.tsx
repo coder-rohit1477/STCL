@@ -18,6 +18,7 @@ import {
   Facts,
   Loading,
   ScreenHead,
+  StaleBanner,
   StatePill,
   Table,
   Tabs,
@@ -48,7 +49,7 @@ function RideRegister() {
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
 
-  const { load, lastRead, refresh } = useEndpoint(
+  const { load, lastRead, staleError, refresh } = useEndpoint(
     useCallback(() => fetchRides(filter, applied), [filter, applied]),
     POLL_MS,
   );
@@ -83,6 +84,7 @@ function RideRegister() {
 
       <Tabs options={FILTERS} active={filter} onChange={setFilter} />
 
+      {staleError && <StaleBanner message={staleError} onRetry={() => void refresh()} />}
       {load.status === "loading" && <Loading />}
       {load.status === "error" && (
         <ErrorPanel message={load.message} onRetry={() => void refresh()} />
@@ -138,7 +140,7 @@ function RideRegister() {
 }
 
 function RideDetailScreen({ rideId }: { rideId: string }) {
-  const { load, lastRead, refresh } = useEndpoint(
+  const { load, lastRead, staleError, refresh } = useEndpoint(
     useCallback(() => fetchRide(rideId), [rideId]),
     POLL_MS,
   );
@@ -166,6 +168,8 @@ function RideDetailScreen({ rideId }: { rideId: string }) {
       >
         <StatePill state={ride.state} label={ride.state_label} />
       </ScreenHead>
+
+      {staleError && <StaleBanner message={staleError} onRetry={() => void refresh()} />}
 
       <div className="detail-grid">
         <section className="panel">

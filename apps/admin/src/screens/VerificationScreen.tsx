@@ -18,14 +18,22 @@ import {
   type ReviewableDocument,
 } from "../api/admin";
 import { dash, dateTime, relative } from "../ui/format";
-import { EmptyState, ErrorPanel, Facts, Loading, ScreenHead, StatePill } from "../ui/primitives";
+import {
+  EmptyState,
+  ErrorPanel,
+  Facts,
+  Loading,
+  ScreenHead,
+  StaleBanner,
+  StatePill,
+} from "../ui/primitives";
 import { describeError, useEndpoint } from "../ui/useEndpoint";
 
 /** The queue re-reads on a timer so a second admin's approval is not invisible. */
 const POLL_MS = 20_000;
 
 export function VerificationScreen() {
-  const { load, refresh } = useEndpoint(
+  const { load, staleError, refresh } = useEndpoint(
     useCallback(() => fetchVerificationQueue(), []),
     POLL_MS,
   );
@@ -68,6 +76,7 @@ export function VerificationScreen() {
       </ScreenHead>
 
       {actionError && <ErrorPanel message={actionError} />}
+      {staleError && <StaleBanner message={staleError} onRetry={() => void refresh()} />}
 
       {queue.length === 0 ? (
         <EmptyState

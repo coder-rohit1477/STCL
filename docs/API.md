@@ -596,9 +596,13 @@ Jaipur" are the same commute. The duplicate-plan guard uses the same notion, so
 a student cannot hold two plans for one route.
 
 `POST /rides/<id>/pay/subscription/` settles a covered ride: it writes a PAID
-payment with `method=SUBSCRIPTION` and amount `0.00`, and increments
-`rides_used`. A ride a plan covers **refuses** a gateway order (400) — there is
-nothing to charge.
+payment with `method=SUBSCRIPTION` and `provider=SUBSCRIPTION`, carrying **the
+fare the plan absorbed** (not zero — the `payment_amount_positive` constraint
+makes a zero-amount payment impossible, and recording the covered value is what
+lets reporting show what a plan is worth). It also increments `rides_used`.
+
+A ride a plan covers **refuses** a gateway order (400) — there is nothing more to
+charge, because the month was paid when the plan was activated.
 
 Expiry is lazy: a plan past `period_end` is moved to EXPIRED on the next read,
 so no scheduler is required. **Billing is not automatic** — one test payment

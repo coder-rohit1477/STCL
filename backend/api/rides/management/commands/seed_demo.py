@@ -1,10 +1,28 @@
-"""Create development/demo accounts for the STCL prototype.
+"""Create the STCL demonstration dataset.
 
 Idempotent — safe to run repeatedly. Refuses to run unless the project is in
 demo mode, so it can never provision weak accounts against a real deployment.
 
-    python manage.py seed_demo
-    python manage.py seed_demo --reset-rides   # also clear existing demo rides
+    python manage.py seed_demo                 # accounts + a full demo dataset
+    python manage.py seed_demo --accounts-only # accounts, vehicles, geofence only
+    python manage.py seed_demo --reset         # wipe demo activity first, then rebuild
+    python manage.py seed_demo --reset-rides   # clear the demo student's rides only
+
+**Every row is built through the real service functions** — `rides.services`,
+`payments.services`, `safety.services`, `engagement.complaints` — never by
+writing a state directly. A seeded ride has therefore passed the same state
+machine a real one does, and the dataset cannot contain a state the API would
+refuse to produce.
+
+What a full seed leaves behind, so no admin screen is empty:
+
+* 3 students, one with a guardian and an emergency contact
+* a VERIFIED + ONLINE driver, a PENDING driver awaiting review, a REJECTED one
+* rides in REQUESTED, IN_PROGRESS (with location pings), COMPLETED and CANCELLED
+* PAID and PENDING payments, and one ACTIVE monthly plan
+* one **open** SOS alert on the in-progress ride
+* complaints in OPEN, IN_REVIEW and RESOLVED
+* the notifications all of the above generate
 
 Passwords come from the environment (see backend/api/.env.example) and fall back
 to an obvious development value. No credential is hardcoded as a secret.
@@ -13,6 +31,7 @@ to an obvious development value. No credential is hardcoded as a secret.
 from __future__ import annotations
 
 import os
+from datetime import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -33,16 +52,54 @@ DEMO_GUARDIAN_PHONE = "+919000000404"
 #: A second driver, left PENDING with documents submitted, so the admin panel's
 #: verification queue has something real to approve during a demo.
 DEMO_PENDING_DRIVER_PHONE = "+919000000606"
+#: A third driver, rejected with a reason, so the Drivers register shows all
+#: three verification states rather than only the two happy ones.
+DEMO_REJECTED_DRIVER_PHONE = "+919000000707"
+#: Two more students, so the student register is a list rather than one row.
+DEMO_STUDENT_2_PHONE = "+919000000808"
+DEMO_STUDENT_3_PHONE = "+919000000909"
+
+#: The demo route. Real Jaipur coordinates, matching the mobile app's places list.
+CAMPUS = ("MUJ - Main Gate", "26.843100", "75.565100")
+VAISHALI = ("Vaishali Nagar", "26.909700", "75.742500")
+STATION = ("Jaipur Railway Station", "26.919600", "75.788700")
+
+
+def _trip(pickup, dropoff) -> dict:
+    """A ride's location payload, in the shape `rides.services.create_ride` wants."""
+    return {
+        "pickup_address": pickup[0],
+        "pickup_latitude": pickup[1],
+        "pickup_longitude": pickup[2],
+        "dropoff_address": dropoff[0],
+        "dropoff_latitude": dropoff[1],
+        "dropoff_longitude": dropoff[2],
+    }
 
 
 class Command(BaseCommand):
-    help = "Seed demo student, verified online driver and admin accounts."
+    help = "Seed the STCL demonstration accounts and dataset."
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
             "--reset-rides",
             action="store_true",
             help="Delete existing rides belonging to the demo student.",
+        )
+        parser.add_argument(
+            "--reset",
+            action="store_true",
+            help=(
+                "Return the database to a clean demo state: wipe all activity "
+                "(rides, payments, plans, alerts, complaints, notifications) and "
+                "remove any account that is not one of the documented demo "
+                "accounts, then rebuild. Demo mode only."
+            ),
+        )
+        parser.add_argument(
+            "--accounts-only",
+            action="store_true",
+            help="Seed accounts, vehicles and the geofence, but no activity.",
         )
 
     @transaction.atomic
@@ -55,12 +112,17 @@ class Command(BaseCommand):
 
         password = os.environ.get(DEMO_PASSWORD_ENV, DEFAULT_DEMO_PASSWORD)
 
+        if options["reset"]:
+            self._wipe_activity()
+
         student_user, student_profile = self._student(password)
         driver_user, driver_profile = self._driver(password, verified_by=None)
         pending_driver_user, pending_driver_profile = self._pending_driver(password)
         admin_user = self._admin(password)
         guardian_user, guardian_link = self._guardian(password, student_profile)
         self._emergency_contact(student_user)
+        extra_students = self._extra_students(password)
+        rejected_driver = self._rejected_driver(password, admin_user)
 
         # Backfill the auditor now that the admin exists.
         if driver_profile.verified_by_id is None:
@@ -70,11 +132,20 @@ class Command(BaseCommand):
         vehicle = self._vehicle(driver_profile)
         self._pending_vehicle(pending_driver_profile)
         geofence = self._geofence()
-        complaints = self._complaints(student_user, student_profile)
 
         if options["reset_rides"]:
             deleted, _ = Ride.objects.filter(student=student_profile).delete()
             self.stdout.write(self.style.WARNING(f"Deleted {deleted} demo ride rows."))
+
+        activity: dict[str, object] = {}
+        if not options["accounts_only"]:
+            activity = self._activity(
+                student_user=student_user,
+                student=student_profile,
+                driver=driver_profile,
+                admin_user=admin_user,
+                extra_students=extra_students,
+            )
 
         self._report(
             password=password,
@@ -83,13 +154,71 @@ class Command(BaseCommand):
             driver_profile=driver_profile,
             pending_driver_user=pending_driver_user,
             pending_driver_profile=pending_driver_profile,
+            rejected_driver=rejected_driver,
             admin_user=admin_user,
             guardian_user=guardian_user,
             guardian_link=guardian_link,
             vehicle=vehicle,
             geofence=geofence,
-            complaints=complaints,
+            extra_students=extra_students,
+            activity=activity,
+            accounts_only=options["accounts_only"],
         )
+
+    # ------------------------------------------------------------------- reset
+
+    #: The accounts a documented demo needs. `--reset` removes every other user,
+    #: because the verification scripts register throwaway drivers on each run and
+    #: six mystery names in the review queue make the demo harder to read.
+    DEMO_PHONES = (
+        DEMO_STUDENT_PHONE,
+        DEMO_STUDENT_2_PHONE,
+        DEMO_STUDENT_3_PHONE,
+        DEMO_DRIVER_PHONE,
+        DEMO_PENDING_DRIVER_PHONE,
+        DEMO_REJECTED_DRIVER_PHONE,
+        DEMO_ADMIN_PHONE,
+        DEMO_GUARDIAN_PHONE,
+    )
+
+    def _wipe_activity(self) -> None:
+        """Return the database to a clean demo state.
+
+        Deletes every activity row, then every account that is not one of
+        `DEMO_PHONES`. Ordered so no protected foreign key blocks a delete: alerts
+        and payments reference rides, and `Ride.student` is PROTECTed — so rides
+        must go before the students who booked them.
+
+        Only reachable in demo mode: `handle` refuses to run otherwise.
+        """
+        from engagement.models import Complaint, Notification
+        from payments.models import Payment, Subscription
+        from rides.models import RideLocationPing
+        from safety.models import SOSEvent
+
+        counts = {
+            "notifications": Notification.objects.all().delete()[0],
+            "complaints": Complaint.objects.all().delete()[0],
+            "sos alerts": SOSEvent.objects.all().delete()[0],
+            "payments": Payment.objects.all().delete()[0],
+            "plans": Subscription.objects.all().delete()[0],
+            "location pings": RideLocationPing.objects.all().delete()[0],
+            "rides": Ride.objects.all().delete()[0],
+        }
+        # Accounts last: rides referenced their students, and those are gone now.
+        strays = User.objects.exclude(phone__in=self.DEMO_PHONES)
+        stray_names = list(strays.values_list("full_name", flat=True)[:6])
+        counts["non-demo accounts"] = strays.delete()[0]
+
+        summary = ", ".join(f"{value} {key}" for key, value in counts.items() if value)
+        self.stdout.write(
+            self.style.WARNING(f"Reset: deleted {summary or 'nothing — already clean'}.")
+        )
+        if stray_names:
+            self.stdout.write(
+                f"        removed accounts: {', '.join(stray_names)}"
+                + (" …" if counts["non-demo accounts"] > len(stray_names) else "")
+            )
 
     # ---------------------------------------------------------------- helpers
 
@@ -205,12 +334,17 @@ class Command(BaseCommand):
         )
         return vehicle
 
-    def _complaints(self, student_user: User, student: StudentProfile) -> int:
-        """Two complaints so the admin queue is not empty on a fresh database.
+    #: The complaint the seeder resolves, so the Resolved tab has a row without
+    #: emptying the Open tab. Matched by subject, so `--reset` is repeatable.
+    RESOLVED_COMPLAINT_SUBJECT = "Charged twice for one ride"
 
-        One OPEN and one already IN_REVIEW, so the demo can show both a complaint
-        arriving and one being worked. Attached to a real ride when the student
-        has one; a complaint does not need a ride, so this never invents one.
+    def _complaints(self, student_user: User, student: StudentProfile) -> int:
+        """Three complaints, one per tab the admin panel shows.
+
+        OPEN, IN_REVIEW, and one that `_worked_complaint` resolves — so every tab
+        has a row and the *Open* tab, which the screen opens on, is never empty.
+        Attached to a real ride where the student has one; a complaint does not
+        need a ride, so this never invents one.
         """
         from engagement.models import Complaint
 
@@ -229,6 +363,12 @@ class Command(BaseCommand):
                 "IN_REVIEW",
                 None,
             ),
+            (
+                self.RESOLVED_COMPLAINT_SUBJECT,
+                "My statement shows two charges for the same trip on Tuesday.",
+                "OPEN",
+                None,
+            ),
         ]
 
         created = 0
@@ -244,6 +384,296 @@ class Command(BaseCommand):
             )
             created += int(made)
         return Complaint.objects.filter(raised_by=student_user).count()
+
+    def _extra_students(self, password: str) -> list[StudentProfile]:
+        """Two more students, so the admin register is a list rather than one row."""
+        seeds = [
+            (DEMO_STUDENT_2_PHONE, "Priya Nair", "MUJ2427010808", "Malviya Nagar, Jaipur"),
+            (DEMO_STUDENT_3_PHONE, "Arjun Mehta", "MUJ2427010909", "Mansarovar, Jaipur"),
+        ]
+        profiles = []
+        for phone, name, university_id, home in seeds:
+            user, _ = self._upsert_user(
+                phone, full_name=name, role=domain.ROLE_STUDENT, password=password
+            )
+            profile, _ = StudentProfile.objects.get_or_create(
+                user=user,
+                defaults={
+                    "university_id": university_id,
+                    "college_name": "Manipal University Jaipur",
+                    "home_address": home,
+                    "verification_state": domain.VERIFICATION_VERIFIED,
+                },
+            )
+            profiles.append(profile)
+        return profiles
+
+    def _rejected_driver(self, password: str, admin_user: User) -> DriverProfile:
+        """A driver rejected with a reason, so all three states are on screen.
+
+        Goes through `verification.submit_documents` then `verification.reject`,
+        so the row is one the API could actually have produced.
+        """
+        from accounts import verification
+
+        user, _ = self._upsert_user(
+            DEMO_REJECTED_DRIVER_PHONE,
+            full_name="Imran Sheikh",
+            role=domain.ROLE_DRIVER,
+            password=password,
+        )
+        profile, created = DriverProfile.objects.get_or_create(
+            user=user, defaults={"licence_number": "RJ14-2026-0707"}
+        )
+        if created or not profile.has_submitted_documents:
+            verification.submit_documents(
+                driver=profile,
+                licence_number="RJ14-2026-0707",
+                identity_number="AADHAAR-XXXX-0707",
+            )
+            profile.refresh_from_db()
+        if profile.verification_state == domain.VERIFICATION_PENDING:
+            verification.reject(
+                public_id=profile.public_id,
+                actor=admin_user,
+                reason="The licence photograph is unreadable — please upload a clearer scan.",
+            )
+            profile.refresh_from_db()
+        return profile
+
+    # ---------------------------------------------------------------- activity
+
+    def _activity(
+        self,
+        *,
+        student_user: User,
+        student: StudentProfile,
+        driver: DriverProfile,
+        admin_user: User,
+        extra_students: list[StudentProfile],
+    ) -> dict[str, object]:
+        """Rides, payments, a plan, an open alert and complaints.
+
+        Skipped entirely when rides already exist, so re-running the command does
+        not pile up a second demo dataset. Use `--reset` to rebuild.
+        """
+        if Ride.objects.exists():
+            self.stdout.write("Activity already present — left as is. Use --reset to rebuild it.")
+            return self._activity_summary()
+
+        self._rides(student=student, driver=driver, extra_students=extra_students)
+        self._payments(student=student)
+        self._subscription(student=student)
+        self._open_sos(student_user=student_user, student=student)
+        self._complaints(student_user, student)
+        self._worked_complaint(admin_user)
+        return self._activity_summary()
+
+    def _rides(
+        self,
+        *,
+        student: StudentProfile,
+        driver: DriverProfile,
+        extra_students: list[StudentProfile],
+    ) -> None:
+        """One ride in each state a demo needs to show.
+
+        Every transition goes through `rides.services`, so the lifecycle is the
+        real one — a seeded IN_PROGRESS ride genuinely passed through ACCEPTED
+        and DRIVER_ARRIVING first.
+        """
+        from rides import fares, services
+
+        def book(owner: StudentProfile, pickup, dropoff) -> Ride:
+            trip = _trip(pickup, dropoff)
+            _, fare = fares.quote_for_trip(
+                trip["pickup_latitude"],
+                trip["pickup_longitude"],
+                trip["dropoff_latitude"],
+                trip["dropoff_longitude"],
+            )
+            return services.create_ride(
+                student=owner, ride_type=domain.RIDE_TYPE_NOW, fare_amount=fare, **trip
+            )
+
+        # 1. Three completed rides — history, and something for payments to settle.
+        for _ in range(3):
+            ride = book(student, CAMPUS, VAISHALI)
+            services.accept_ride(ride_id=ride.pk, driver=driver)
+            services.mark_arriving(ride_id=ride.pk, driver=driver)
+            services.mark_arrived(ride_id=ride.pk, driver=driver)
+            services.start_trip(ride_id=ride.pk, driver=driver)
+            services.complete_trip(ride_id=ride.pk, driver=driver)
+
+        # 2. One cancelled ride, cancelled by the student.
+        cancelled = book(student, CAMPUS, STATION)
+        services.cancel_ride(ride_id=cancelled.pk, actor=student.user, reason="Changed my plans.")
+
+        # 3. One ride under way, with a location trail — this is what the admin
+        #    Rides screen and the student's tracking map show during the demo.
+        active = book(student, CAMPUS, VAISHALI)
+        services.accept_ride(ride_id=active.pk, driver=driver)
+        services.mark_arriving(ride_id=active.pk, driver=driver)
+        services.mark_arrived(ride_id=active.pk, driver=driver)
+        services.start_trip(ride_id=active.pk, driver=driver)
+        for _ in range(4):
+            services.simulate_next_location(ride_id=active.pk, driver=driver)
+
+        # 4. One open request from another student, so the driver's queue is not
+        #    empty and the admin's Requested tab has a row.
+        if extra_students:
+            book(extra_students[0], VAISHALI, CAMPUS)
+
+    def _payments(self, *, student: StudentProfile) -> None:
+        """Two settled payments and one still awaiting the gateway.
+
+        Settled through the ordinary `verify_payment` path with a sandbox
+        signature — not by writing PAID — so the demo ledger contains rows a real
+        checkout would have produced.
+        """
+        from payments import services as payments
+
+        completed = list(
+            Ride.objects.filter(student=student, state=domain.RIDE_COMPLETED).order_by("pk")
+        )
+        for index, ride in enumerate(completed[:3]):
+            payment = payments.start_ride_payment(student=student, ride=ride)
+            if index == 2:
+                # Leave the last one PENDING: the dashboard should be able to show
+                # that money awaiting settlement is not counted as revenue.
+                continue
+            gateway_id = payments.new_gateway_payment_id()
+            signature = payments.demo_signature(payment, gateway_id)
+            if signature is None:
+                # A real gateway is configured; there is no signature to forge and
+                # nothing here may fake one.
+                self.stdout.write(
+                    self.style.WARNING(
+                        "  A real payment gateway is configured — leaving demo "
+                        "payments PENDING rather than fabricating a signature."
+                    )
+                )
+                return
+            payments.verify_payment(
+                student=student,
+                payment_id=payment.pk,
+                gateway_payment_id=gateway_id,
+                signature=signature,
+                method=domain.PAYMENT_METHOD_UPI,
+            )
+
+    def _subscription(self, *, student: StudentProfile) -> None:
+        """One ACTIVE monthly plan, activated the only way the server allows."""
+        from payments import services as payments
+        from payments.models import Subscription
+
+        if Subscription.objects.filter(student=student).exists():
+            return
+
+        plan, payment = payments.create_subscription(
+            student=student,
+            pickup_address=CAMPUS[0],
+            pickup_latitude=CAMPUS[1],
+            pickup_longitude=CAMPUS[2],
+            dropoff_address=VAISHALI[0],
+            dropoff_latitude=VAISHALI[1],
+            dropoff_longitude=VAISHALI[2],
+            weekdays=["MON", "TUE", "WED", "THU", "FRI"],
+            pickup_time=time(8, 30),
+        )
+        gateway_id = payments.new_gateway_payment_id()
+        signature = payments.demo_signature(payment, gateway_id)
+        if signature is None:
+            self.stdout.write(
+                self.style.WARNING(
+                    "  A real gateway is configured — the monthly plan stays PENDING."
+                )
+            )
+            return
+        # Activation happens inside verify_payment, server-side. The plan is never
+        # flipped to ACTIVE here.
+        payments.verify_payment(
+            student=student,
+            payment_id=payment.pk,
+            gateway_payment_id=gateway_id,
+            signature=signature,
+        )
+
+    def _open_sos(self, *, student_user: User, student: StudentProfile) -> None:
+        """One alert still needing attention, attached to the in-progress ride.
+
+        Left TRIGGERED on purpose: the admin panel's SOS screen and the
+        dashboard's "Active SOS" tile should both have something real to show
+        before anyone presses the button live.
+        """
+        from safety import services as safety
+
+        if safety.open_events().exists():
+            return
+
+        active = (
+            Ride.objects.filter(student=student, state=domain.RIDE_IN_PROGRESS)
+            .order_by("-created_at")
+            .first()
+        )
+        safety.raise_sos(
+            raised_by=student_user,
+            latitude="26.870000",
+            longitude="75.650000",
+            ride=active,
+            note="Seeded demo alert — nobody is actually in danger.",
+        )
+
+    def _worked_complaint(self, admin_user: User) -> None:
+        """Resolve one complaint, so the Resolved tab is not empty either."""
+        from engagement import complaints as complaint_service
+        from engagement.models import Complaint
+
+        resolved = Complaint.objects.filter(state__in=domain.TERMINAL_COMPLAINT_STATES).exists()
+        if resolved:
+            return
+
+        # A named complaint, not "the first OPEN one" — resolving whichever came
+        # first would empty the Open tab the Complaints screen opens on.
+        target = Complaint.objects.filter(
+            subject=self.RESOLVED_COMPLAINT_SUBJECT, state=domain.COMPLAINT_OPEN
+        ).first()
+        if target is None:
+            return
+        complaint_service.set_state(
+            public_id=target.public_id,
+            actor=admin_user,
+            target=domain.COMPLAINT_RESOLVED,
+            response=(
+                "We checked the ledger: only one payment settled and the second "
+                "entry was a pending authorisation that has since cleared. No "
+                "double charge was made."
+            ),
+        )
+
+    def _activity_summary(self) -> dict[str, object]:
+        """Counts for the report, read back out of the database."""
+        from django.db.models import Count, Sum
+
+        from engagement.models import Complaint, Notification
+        from payments.models import Payment, Subscription
+        from safety.models import SOSEvent
+
+        by_state = {
+            row["state"]: row["total"]
+            for row in Ride.objects.values("state").annotate(total=Count("pk"))
+        }
+        paid = Payment.objects.filter(state=domain.PAYMENT_PAID)
+        return {
+            "rides": by_state,
+            "payments_paid": paid.count(),
+            "revenue": paid.aggregate(total=Sum("amount"))["total"] or 0,
+            "payments_pending": Payment.objects.filter(state=domain.PAYMENT_PENDING).count(),
+            "active_plans": Subscription.objects.filter(state=domain.SUBSCRIPTION_ACTIVE).count(),
+            "open_sos": SOSEvent.objects.filter(state__in=domain.OPEN_SOS_STATES).count(),
+            "complaints": Complaint.objects.count(),
+            "notifications": Notification.objects.count(),
+        }
 
     def _admin(self, password: str):
         user, _ = self._upsert_user(
@@ -330,35 +760,74 @@ class Command(BaseCommand):
     def _report(self, **ctx) -> None:
         out, style = self.stdout, self.style
         out.write(style.SUCCESS("\nDemo data ready.\n"))
-        out.write("  Student  " + ctx["student_user"].phone + "  (Sarah Sharma)")
+
+        out.write("  ACCOUNTS")
+        out.write("  Student   " + ctx["student_user"].phone + "  Sarah Sharma")
+        for profile in ctx["extra_students"]:
+            out.write(f"  Student   {profile.user.phone}  {profile.user.full_name}")
         out.write(
-            "  Driver   "
+            "  Driver    "
             + ctx["driver_user"].phone
-            + f"  (David Kumar — {ctx['driver_profile'].verification_state}, "
+            + f"  David Kumar — {ctx['driver_profile'].verification_state}, "
             + ("ONLINE" if ctx["driver_profile"].is_online else "OFFLINE")
-            + ")"
         )
         out.write(
-            "  Driver   "
+            "  Driver    "
             + ctx["pending_driver_user"].phone
-            + f"  (Rahul Verma — {ctx['pending_driver_profile'].verification_state}, "
-            + "awaiting admin verification)"
+            + f"  Rahul Verma — {ctx['pending_driver_profile'].verification_state},"
+            + " awaiting admin review"
         )
-        out.write("  Admin    " + ctx["admin_user"].phone + "  (Asha Menon)")
         out.write(
-            "  Guardian "
+            "  Driver    "
+            + ctx["rejected_driver"].user.phone
+            + f"  Imran Sheikh — {ctx['rejected_driver'].verification_state}"
+        )
+        out.write("  Admin     " + ctx["admin_user"].phone + "  Asha Menon  (web panel)")
+        out.write(
+            "  Guardian  "
             + ctx["guardian_user"].phone
-            + f"  (Meera Sharma — {ctx['guardian_link'].relationship}, authorised)"
+            + f"  Meera Sharma — {ctx['guardian_link'].relationship}, authorised"
         )
-        out.write(f"\n  Password for all accounts: {ctx['password']}")
-        out.write(f"  Vehicle:    {ctx['vehicle'].registration_number}")
-        out.write(f"  Geofence:   {ctx['geofence'].name}")
-        out.write(f"  Complaints: {ctx['complaints']} in the admin queue")
+        out.write(f"\n  Password for every account: {ctx['password']}")
+        out.write(f"  Vehicle:  {ctx['vehicle'].registration_number}")
+        out.write(f"  Geofence: {ctx['geofence'].name}")
+
+        activity = ctx["activity"]
+        if ctx["accounts_only"]:
+            out.write(
+                style.WARNING(
+                    "\n  --accounts-only: no rides, payments, alerts or complaints seeded."
+                )
+            )
+        elif activity:
+            rides = activity["rides"]
+            out.write("\n  DEMO DATASET")
+            out.write(
+                "  Rides:         "
+                + ", ".join(f"{count} {state}" for state, count in sorted(rides.items()))
+            )
+            out.write(
+                f"  Payments:      {activity['payments_paid']} PAID "
+                f"(INR {activity['revenue']}), {activity['payments_pending']} PENDING"
+            )
+            out.write(f"  Monthly plans: {activity['active_plans']} ACTIVE")
+            out.write(f"  Open SOS:      {activity['open_sos']}")
+            out.write(f"  Complaints:    {activity['complaints']}")
+            out.write(f"  Notifications: {activity['notifications']}")
+
+        out.write("\n  NEXT")
+        out.write("  make backend    # http://127.0.0.1:8000")
         out.write(
-            "\n  Admin panel: http://localhost:5173 — sign in with " + ctx["admin_user"].phone
+            "  make admin      # http://localhost:5173 — sign in as " + ctx["admin_user"].phone
+        )
+        out.write("  See docs/MENTOR_DEMO.md for the demonstration script.")
+        out.write(
+            style.WARNING(
+                "\n  Development credentials only — never use these outside a local demo."
+            )
         )
         out.write(
             style.WARNING(
-                "\n  Development credentials only — never use these outside a local demo.\n"
+                "  Payments are SANDBOX. No real money moves, and nothing is pushed to a device.\n"
             )
         )

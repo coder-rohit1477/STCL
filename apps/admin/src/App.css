@@ -538,6 +538,18 @@ tr:focus-visible {
   font-size: 0.9rem;
 }
 
+/* Inside the ride-detail panels the columns are ~270px wide, so a side-by-side
+   label leaves too little room and values broke mid-token — a university ID
+   split across two lines. Stack them so the value gets the full width. */
+.detail-grid .fact {
+  grid-template-columns: 1fr;
+  gap: 0.1rem;
+}
+
+.detail-grid .fact dt {
+  font-size: 0.78rem;
+}
+
 .fact dt {
   color: var(--muted);
 }
@@ -828,10 +840,16 @@ td a {
     border-bottom: 1px solid var(--line);
   }
 
+  /* Wrap rather than scroll: a horizontal scroll hid Rides, SOS and Complaints
+     entirely, with nothing on screen to suggest they were there. */
   .sidebar ul {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
-    overflow-x: auto;
+  }
+
+  .sidebar .nav-item {
+    justify-content: flex-start;
   }
 
   .nav-divider {
@@ -848,4 +866,23 @@ td a {
   .fact {
     grid-template-columns: 7rem 1fr;
   }
+}
+
+/* ---- Stale-data banner --------------------------------------------------- */
+/* A re-read failed but the data on screen is the last good read. A strip, not
+   a panel: the admin keeps the figures and is told they are stale. */
+
+.stale-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
 }

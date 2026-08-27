@@ -1,45 +1,205 @@
 # Demo guide
 
-Development accounts and the exact sequence to show the booking flow, the ride
-lifecycle, live tracking, payments and the admin panel.
+The operational reference for running STCL: what to install, how to start it,
+what the demo accounts are, what to show, how to reset, and exactly which parts
+are real.
 
-## Seeding
+For the **narrated 5–10 minute presentation script**, see
+[`MENTOR_DEMO.md`](MENTOR_DEMO.md). This document is the manual behind it.
+
+---
+
+## 1. Prerequisites
+
+| Need | Version | For |
+|---|---|---|
+| Python | 3.12+ | the Django backend |
+| PostgreSQL | 18 | the database |
+| Node.js | 20+ | the React admin panel |
+| Flutter SDK | 3.47+ | the mobile app (optional — see §9) |
+
+On macOS with Homebrew:
 
 ```bash
-cd backend/api
-./.venv/bin/python manage.py seed_demo               # idempotent
-./.venv/bin/python manage.py seed_demo --reset-rides # also clear demo rides
+brew install python@3.12 postgresql@18 node
+brew services start postgresql@18
+export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"   # so psql is found
 ```
 
-The command refuses to run unless `STCL_DEMO_MODE=True`, so it cannot provision
-weak accounts against a real deployment.
+Nothing else is required. **Every third-party integration is optional** — with no
+API keys the backend runs in demo mode and says so at `/api/v1/health/`.
 
-## Demo accounts
+## 2. Database setup
+
+```bash
+createuser -s stcl 2>/dev/null || true
+createdb -O stcl stcl_dev 2>/dev/null || true
+```
+
+Credentials come from `backend/api/.env` (copied from `.env.example` by
+`make setup`). Defaults: database `stcl_dev`, user `stcl`, password `stcl`,
+host `localhost`, port `5432`.
+
+Confirm it is up:
+
+```bash
+pg_isready            # expect: accepting connections
+```
+
+## 3. One-time install
+
+```bash
+make setup            # venv + Python deps + migrations, npm install, flutter pub get
+```
+
+`make setup` is safe to re-run. It creates `.env` files from the examples if they
+do not exist and never overwrites one you have edited.
+
+## 4. Seed the demonstration data
+
+```bash
+make demo-reset       # == manage.py seed_demo --reset
+```
+
+This is the command to run **before every demo**. It returns the database to a
+known, fully-populated state:
+
+| | |
+|---|---|
+| 3 students | one with a guardian and an emergency contact |
+| 3 drivers | one VERIFIED + ONLINE, one PENDING awaiting review, one REJECTED with a reason |
+| 6 rides | 3 COMPLETED, 1 IN_PROGRESS (with location pings), 1 REQUESTED, 1 CANCELLED |
+| 4 payments | 3 PAID, 1 PENDING |
+| 1 monthly plan | ACTIVE |
+| 1 SOS alert | **open**, attached to the in-progress ride |
+| 3 complaints | one OPEN, one IN_REVIEW, one RESOLVED with an admin response |
+| ~50 notifications | the fan-out all of the above generates |
+
+So **no admin screen is empty** and nothing has to be created live on stage.
+
+Every row is built through the real service functions, so a seeded ride has
+passed the same state machine a real one does — the dataset cannot contain a
+state the API would refuse to produce.
+
+Other forms:
+
+```bash
+make demo-reset                                          # clean slate, recommended
+cd backend/api && ./.venv/bin/python manage.py seed_demo  # top up, keep what exists
+cd backend/api && ./.venv/bin/python manage.py seed_demo --accounts-only
+cd backend/api && ./.venv/bin/python manage.py seed_demo --reset-rides
+```
+
+`--reset` also removes accounts that are not in the documented demo set, because
+the verification scripts register throwaway drivers on each run and six mystery
+names in the review queue make the demo harder to read. It refuses to run unless
+`STCL_DEMO_MODE=True`.
+
+## 5. Start it
+
+Two terminals:
+
+```bash
+make backend          # Django on http://127.0.0.1:8000
+make admin            # admin panel on http://localhost:5173
+```
+
+Then check you are looking at the **current** application:
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/health/
+```
+
+Expect `"contract_version": "0.2.0"` or later. If it says `0.1.0` you have an old
+server still running from a previous session — find and stop it:
+
+```bash
+lsof -nP -iTCP:8000 -sTCP:LISTEN     # who holds the port
+kill <pid>
+```
+
+> **Port clash.** If another project already holds 5173, Vite moves to 5174 then
+> 5175, and all three are in the backend's allowed CORS origins — so the panel
+> keeps working. Read the port off the `make admin` output. If you need a
+> different port, add its origin to `DJANGO_CORS_ALLOWED_ORIGINS` in
+> `backend/api/.env`, or the panel will report that it cannot reach the backend.
+
+## 6. Demo accounts
 
 | Role | Phone | Name | State |
 |---|---|---|---|
-| Student | `+919000000101` | Sarah Sharma | Verified |
-| Driver | `+919000000202` | David Kumar | **Verified + ONLINE**, vehicle `RJ14-CA-2026` |
-| Driver | `+919000000606` | Rahul Verma | **PENDING**, documents submitted, vehicle `RJ14-CB-0606` |
+| Student | `+919000000101` | Sarah Sharma | Verified · has a guardian, an emergency contact, ride history, an active plan |
+| Student | `+919000000808` | Priya Nair | Verified · has the open ride request |
+| Student | `+919000000909` | Arjun Mehta | Verified |
+| Driver | `+919000000202` | David Kumar | **VERIFIED + ONLINE**, vehicle `RJ14-CA-2026` |
+| Driver | `+919000000606` | Rahul Verma | **PENDING** — documents submitted, waiting in the admin queue |
+| Driver | `+919000000707` | Imran Sheikh | **REJECTED** with a reason |
 | Admin | `+919000000303` | Asha Menon | Signs in to the **web panel**; also a Django superuser |
 | Guardian | `+919000000404` | Meera Sharma | **Authorised** for Sarah as "Mother" |
-
-Rahul is seeded deliberately: he is the driver waiting in the admin verification
-queue, so that flow has something real to approve on a fresh database. Sarah also
-has one emergency contact (`+919000000505`) so an SOS has somewhere to fan out to,
-and two complaints — one OPEN, one IN_REVIEW — so the admin complaint queue is
-not empty either.
 
 Password for every account comes from `STCL_DEMO_PASSWORD` in
 `backend/api/.env`, defaulting to `demo-pass-1234`.
 
-**These are development credentials.** They live in `.env` (gitignored) with a
+**These are development credentials.** They live in a gitignored `.env` with a
 plainly-labelled default; nothing secret is committed. Never reuse them anywhere
 real.
 
-## The flow to demonstrate
+## 7. Reset
 
-Run the backend (`make backend`) and the app (`cd apps/mobile && flutter run`).
+```bash
+make demo-reset       # after a rehearsal, or after running the verify scripts
+```
+
+The verification scripts book rides, raise alerts and start plans on purpose.
+Always reset before presenting.
+
+To start completely over:
+
+```bash
+cd backend/api
+PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH" dropdb stcl_dev && createdb -O stcl stcl_dev
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py seed_demo --reset
+```
+
+## 8. Which integrations are real
+
+| Integration | Status | Needs |
+|---|---|---|
+| PostgreSQL | **real** | — |
+| JWT auth | **real** | — |
+| Fare calculation | **real** — fixed formula, server-side | — |
+| Ride state machine | **real** — enforced, 409 on an illegal move | — |
+| Driver verification | **real** — admin-gated, server-enforced | — |
+| Payment signature verification | **real** HMAC-SHA256, against a **sandbox** provider | — |
+| Google Maps | **NOT proven** — fallback "Preview map" in use | `GOOGLE_MAPS_API_KEY` |
+| Razorpay | **NOT proven** — sandbox provider used instead | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (a `rzp_test_` pair; a `rzp_live_` key is refused) |
+| Firebase push | **not implemented** — rows written, nothing sent | `FCM_SERVER_KEY` |
+| Device GPS | **simulated** — server-computed, deterministic | a real device |
+| SMS / phone calls | **not implemented** | an SMS gateway |
+
+Set a key in `backend/api/.env` and `/api/v1/health/` flips that integration from
+`demo` to `configured`. No code change is needed.
+
+## 9. Running the mobile app
+
+```bash
+cd apps/mobile && flutter run
+```
+
+This needs a device or emulator. On a machine with **no Android SDK, no complete
+Xcode and no Chrome**, Flutter reports no usable target and the app cannot be
+launched — see §14 of the Phase 6 notes in [`PHASE-6.md`](PHASE-6.md) for the
+exact blockers and commands. The backend, the admin panel and every API flow are
+demonstrable without it.
+
+---
+
+## 10. What to demonstrate, feature by feature
+
+The narrated running order is in [`MENTOR_DEMO.md`](MENTOR_DEMO.md). This section
+is the detail behind each step, and the terminal equivalents for anything that
+cannot be shown on a device.
 
 ### Student — book a ride
 1. Sign in as `+919000000101`.
@@ -282,7 +442,31 @@ student's own complaint list.
 mark a payment paid: a payment reaches PAID only by presenting a signature the
 server verifies.
 
-## Verifying the same flow from the terminal
+## 11. Verifying it all from the terminal
+
+Four acceptance scripts run the whole thing over real HTTP against a running
+backend. They are the fastest way to prove the prototype works without touching
+a UI:
+
+```bash
+make backend &            # they need a live server
+make verify-all           # reseed, run every script, reseed again
+```
+
+Or one at a time:
+
+```bash
+make verify-phase3        # guardian authorisation + SOS         28 checks
+make verify-phase4        # payments, plans, maps, tracking      78 checks
+make verify-phase5        # admin auth, verification, monitoring 107 checks
+make verify-phase6        # demo readiness, all six roles        145 checks
+make demo-reset           # always reset afterwards
+```
+
+`verify_phase6.py` needs a **freshly seeded** database — it consumes the seeded
+in-flight ride — and it tells you so rather than failing confusingly.
+
+### The same flow by hand
 
 Useful if you want to show that the API, not the app, is the authority:
 
@@ -431,9 +615,10 @@ proves that a non-admin never receives a panel token, that a driver cannot verif
 themselves, that an admin cannot move a ride or write a payment, and that neither
 an SOS nor a complaint touches `rideTransitions`.
 
-## Not in this phase
+## 12. Known limitations
 
-Be explicit about these if asked — none of them are implemented:
+Be explicit about these if asked. None of them is implemented, and the UI says so
+on screen wherever it matters:
 
 - **Google Maps is configured but unproven.** With `GOOGLE_MAPS_API_KEY` set,
   the backend builds real Google Static Maps URLs and the app renders them. No
@@ -464,10 +649,17 @@ Be explicit about these if asked — none of them are implemented:
   attaches one — adding a file picker plugin was out of scope. Both the panel and
   the driver's screen say "no scan attached" rather than implying a document is on
   file. Do not claim a scanned licence was reviewed.
-- **The admin panel has not been rendered in a browser** during this phase — no
-  browser was available in the build environment. It typechecks, lints, builds and
-  its API layer has 70 unit tests; every endpoint it calls was exercised over HTTP.
-  The pixels are unproven.
+- **The mobile app has not been launched.** This machine has no Android SDK, no
+  Java runtime, and an incomplete Xcode — so Flutter reports no usable target and
+  `flutter build apk` fails with "No Android SDK found". **No APK exists.** The
+  Flutter code analyses clean and 178 widget tests render and assert on the real
+  screens, and every flow those screens perform was exercised over HTTP by
+  `verify_phase6.py` — but the app has not been seen running on a phone or an
+  emulator. Do not claim it has.
+- The **admin panel** *has* been verified in a real browser (headless Chromium,
+  157 checks across all eight screens, light and dark, 1440px and 390px, plus
+  induced API failures). Screenshots were reviewed. That verification covers the
+  panel only, not the Flutter app.
 - **No admin edits.** An admin cannot change a student's or driver's details,
   deactivate an account, reassign a ride or issue a refund. The panel monitors and
   approves; that is the whole scope.
@@ -479,3 +671,20 @@ Be explicit about these if asked — none of them are implemented:
 - No emergency-contact UI. The endpoints exist and `seed_demo` creates one, but a
   student cannot add contacts from the app yet.
 - No device GPS for SOS: the button sends the ride's last tracked position.
+- **No pagination.** Every admin register is capped at 200 rows and a truncated
+  list does not say it was truncated. Fine at demo scale, wrong at real scale.
+
+---
+
+## 13. If something goes wrong mid-demo
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `/health/` says `contract_version 0.1.0` | an old server is still running | `lsof -nP -iTCP:8000 -sTCP:LISTEN`, then `kill <pid>`, then `make backend` |
+| Panel: "Could not reach the backend" | backend down, or its origin is not in the CORS list | start `make backend`; check the port Vite actually used and `DJANGO_CORS_ALLOWED_ORIGINS` |
+| Panel: "That account is not an administrator" | signed in with a student or driver phone | use `+919000000303` |
+| Admin screens are empty | database was never seeded, or a script consumed the data | `make demo-reset` |
+| A screen shows "Showing the last successful read" | a poll tick failed; the figures are the last good ones | press **Retry now**; check the backend is up |
+| Driver cannot go online | that driver is PENDING or REJECTED | use `+919000000202`, or approve them in the panel first |
+| `seed_demo` refuses to run | `STCL_DEMO_MODE` is not True | set it in `backend/api/.env` |
+| Student cannot book | they already have a ride in flight | complete or cancel it, or `make demo-reset` |

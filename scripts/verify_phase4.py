@@ -11,9 +11,15 @@ Also checks that a client cannot choose what it pays, cannot mark a payment paid
 without a verifying signature, cannot read another student's payments, and that
 no payment outcome moves a ride.
 
-    cd backend/api && ./.venv/bin/python manage.py seed_demo --reset-rides
+    cd backend/api && ./.venv/bin/python manage.py seed_demo --reset --accounts-only
     cd backend/api && ./.venv/bin/python manage.py runserver &
     python3 scripts/verify_phase4.py
+
+`--accounts-only` matters: from Phase 6 a plain `seed_demo` also creates an
+ACTIVE monthly plan covering the campus->Vaishali route, and this script books
+that exact route. A plan-covered ride correctly refuses a gateway order (400),
+which is the behaviour Phase 4 built — so the script needs a database with no
+covering plan. `make verify-all` sets this up for you.
 
 Exits non-zero if any check fails.
 """

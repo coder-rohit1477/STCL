@@ -144,8 +144,13 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
+# The admin panel's dev origins. Vite falls back to 5174 then 5175 when 5173 is
+# already taken by another project, so all three are allowed by default — a port
+# clash should not surface as an unexplained "cannot reach the backend" in the
+# middle of a demo.
 CORS_ALLOWED_ORIGINS = env_list(
-    "DJANGO_CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    "DJANGO_CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175",
 )
 
 # ---------------------------------------------------------------- external services

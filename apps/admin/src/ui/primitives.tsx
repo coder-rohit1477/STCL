@@ -26,6 +26,26 @@ export function ErrorPanel({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
+/** A re-read failed, but the data on screen is still the last good read.
+ *
+ * Deliberately a strip above the data rather than a panel replacing it: an admin
+ * mid-demo should keep the figures they were reading and be told they are stale,
+ * not lose the screen to one network blip. See `reduceFailure`. */
+export function StaleBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="stale-banner" role="status">
+      <span>
+        <strong>Showing the last successful read.</strong> {message}
+      </span>
+      {onRetry && (
+        <button type="button" className="secondary small-button" onClick={onRetry}>
+          Retry now
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
     <div className="panel empty">

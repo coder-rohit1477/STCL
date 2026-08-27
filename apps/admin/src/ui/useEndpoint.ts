@@ -9,6 +9,8 @@
  * change or a poll tick keeps the rows already on screen until the new ones
  * arrive, so switching tabs does not blank the table the admin is reading —
  * `lastRead` is what tells them how fresh it is.
+ *
+ * A **failed** poll tick behaves the same way: see `reduceFailure`.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,10 +29,34 @@ export function describeError(caught: unknown): string {
   return "Something went wrong.";
 }
 
+/**
+ * What a failed read should do to what is already on screen.
+ *
+ * Split out as a pure function because it encodes a judgement, not plumbing:
+ * **data already being read is not thrown away because a later read failed.**
+ *
+ * A background poll tick that fails used to replace the whole dashboard with an
+ * error panel, so one network blip mid-demo discarded every figure on it. Now a
+ * failure with data present keeps the data and reports the failure *alongside*
+ * it; only a failure with nothing yet to show takes over the screen.
+ */
+export function reduceFailure<T>(
+  previous: Load<T>,
+  message: string,
+): { load: Load<T>; staleError: string | null } {
+  if (previous.status === "ready") return { load: previous, staleError: message };
+  return { load: { status: "error", message }, staleError: null };
+}
+
 export interface Endpoint<T> {
   load: Load<T>;
   /** When the data was last read — so a stale panel is visible, not silent. */
   lastRead: Date | null;
+  /**
+   * Set when a re-read failed but earlier data is still on screen. The screen
+   * shows this next to the data rather than instead of it.
+   */
+  staleError: string | null;
   refresh: () => Promise<void>;
 }
 
@@ -40,8 +66,15 @@ export interface Endpoint<T> {
  * @param pollMs   re-read interval. Omit for a screen that does not need one.
  */
 export function useEndpoint<T>(fetcher: () => Promise<T>, pollMs?: number): Endpoint<T> {
-  const [load, setLoad] = useState<Load<T>>({ status: "loading" });
-  const [lastRead, setLastRead] = useState<Date | null>(null);
+  // One state object, not three: `load` and `staleError` are decided together by
+  // `reduceFailure`, and splitting them would let a render see one updated and
+  // the other not.
+  const [state, setState] = useState<{
+    load: Load<T>;
+    lastRead: Date | null;
+    staleError: string | null;
+  }>({ load: { status: "loading" }, lastRead: null, staleError: null });
+
   // Guards against a response for a previous filter landing after a newer one:
   // only the most recent call is allowed to write state.
   const generation = useRef(0);
@@ -51,16 +84,20 @@ export function useEndpoint<T>(fetcher: () => Promise<T>, pollMs?: number): Endp
     try {
       const data = await fetcher();
       if (mine !== generation.current) return;
-      setLoad({ status: "ready", data });
-      setLastRead(new Date());
+      // A successful read also clears any earlier complaint about staleness.
+      setState({ load: { status: "ready", data }, lastRead: new Date(), staleError: null });
     } catch (caught: unknown) {
       if (mine !== generation.current) return;
-      setLoad({ status: "error", message: describeError(caught) });
+      const message = describeError(caught);
+      setState((previous) => ({
+        ...reduceFailure(previous.load, message),
+        lastRead: previous.lastRead,
+      }));
     }
   }, [fetcher]);
 
   useEffect(() => {
-    // The rule cannot see that every `setLoad` in `refresh` happens *after*
+    // The rule cannot see that every state write in `refresh` happens *after*
     // `await fetcher()`, so nothing is set synchronously inside this effect.
     // oxlint-disable-next-line react/set-state-in-effect
     void refresh();
@@ -69,5 +106,10 @@ export function useEndpoint<T>(fetcher: () => Promise<T>, pollMs?: number): Endp
     return () => clearInterval(timer);
   }, [refresh, pollMs]);
 
-  return { load, lastRead, refresh };
+  return {
+    load: state.load,
+    lastRead: state.lastRead,
+    staleError: state.staleError,
+    refresh,
+  };
 }

@@ -6,20 +6,23 @@ app for students and drivers, a Django REST backend, and a React admin panel.
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 5 — Admin Panel, Admin Authentication and Driver Verification.**
-> An administrator now signs in to the React panel with a phone number and a
-> password — no pasted tokens — and works seven screens backed by live data:
-> Dashboard, Driver Verification, Students, Drivers, Rides, SOS and Complaints,
-> plus a read-only Payments ledger. A driver submits documents, an admin approves
-> or rejects them with a reason, and only then can that driver go online: the
-> SRS's approval gate is a real rule, enforced server-side.
+> **Status: Phase 6 — Final Demo Readiness.** Feature work finished in Phase 5;
+> this phase made the prototype demonstrable and honest about what has actually
+> been seen working.
 >
-> **Not built:** document *file* upload from the app (a driver submits reference
-> numbers, and every screen says which documents have no scan), admin edits of any
-> record, refunds, and push delivery. **The panel has not been rendered in a
-> browser** in this phase — no browser was available; it typechecks, builds, has
-> 70 unit tests, and every endpoint it calls was exercised over HTTP.
-> See [`docs/PHASE-5.md`](docs/PHASE-5.md).
+> The **admin panel is now verified in a real browser** — 157 checks across all
+> eight screens, light and dark, desktop and mobile widths, plus induced API
+> failures — which every earlier phase had to disclaim. `seed_demo` produces a
+> full demonstration dataset so no screen is ever empty, and
+> [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) is an 8-minute script that creates
+> nothing by hand.
+>
+> **Not proven:** the Flutter app has never been launched — this machine has no
+> Android SDK, no Java runtime and an incomplete Xcode, so **no APK exists**.
+> Google Maps and Razorpay have never been contacted (no keys); push, SMS and
+> calls are not implemented; GPS is a labelled server-side simulation.
+> See [`docs/PHASE-6.md`](docs/PHASE-6.md) and
+> [`docs/SRS_IMPLEMENTATION_MATRIX.md`](docs/SRS_IMPLEMENTATION_MATRIX.md).
 
 ## Repository layout
 
@@ -58,17 +61,18 @@ Prerequisites: Python 3.12+, Node 20+, PostgreSQL 18, and the Flutter SDK for th
 mobile app.
 
 ```bash
-make setup      # create the venv, install deps, run migrations
-make backend    # Django on http://127.0.0.1:8000
-make admin      # admin panel on http://localhost:5173
-make test       # backend + admin test suites
-make test-all   # the above plus the Flutter suite
+make setup       # create the venv, install deps, run migrations
+make demo-reset  # build the demonstration dataset
+make backend     # Django on http://127.0.0.1:8000
+make admin       # admin panel on http://localhost:5173
 ```
 
-Then seed the demo accounts and sign in to the panel as `+919000000303`:
+Sign in to the panel as `+919000000303` / `demo-pass-1234`.
 
 ```bash
-cd backend/api && ./.venv/bin/python manage.py seed_demo
+make test-all    # every test suite: 812 tests
+make lint        # ruff, oxlint, tsc, flutter analyze
+make verify-all  # every end-to-end acceptance script: 358 HTTP checks
 ```
 
 Full instructions, including the Flutter app and the database options, are in
@@ -273,10 +277,13 @@ cd backend/api && ./.venv/bin/python manage.py seed_demo
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, request flow, decisions
 - [`docs/DOMAIN_MODEL.md`](docs/DOMAIN_MODEL.md) — the 12 core entities and how they relate
 - [`docs/API.md`](docs/API.md) — endpoints, payloads, authorization rules
-- [`docs/DEMO.md`](docs/DEMO.md) — demo accounts and the flow to show
+- [`docs/DEMO.md`](docs/DEMO.md) — prerequisites, startup, accounts, reset, limitations
+- [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) — the 8-minute presentation script
+- [`docs/SRS_IMPLEMENTATION_MATRIX.md`](docs/SRS_IMPLEMENTATION_MATRIX.md) — every SRS requirement, mapped and status-marked
 - [`docs/PHASE-0.md`](docs/PHASE-0.md) — foundation phase
 - [`docs/PHASE-1.md`](docs/PHASE-1.md) — booking flow phase
 - [`docs/PHASE-2.md`](docs/PHASE-2.md) — lifecycle and tracking phase
 - [`docs/PHASE-3.md`](docs/PHASE-3.md) — guardian, SOS and notifications phase
 - [`docs/PHASE-4.md`](docs/PHASE-4.md) — payments, maps and visual tracking phase
 - [`docs/PHASE-5.md`](docs/PHASE-5.md) — admin panel, admin auth and driver verification
+- [`docs/PHASE-6.md`](docs/PHASE-6.md) — final demo readiness, browser verification

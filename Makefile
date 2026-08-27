@@ -14,7 +14,8 @@ PG_BIN := /opt/homebrew/opt/postgresql@18/bin
         test test-all test-backend test-admin test-mobile lint lint-backend \
         lint-admin lint-mobile lint-scripts format migrate migrations \
         superuser gen \
-        verify-phase3 verify-phase4 verify-phase5 \
+        verify-phase3 verify-phase4 verify-phase5 verify-phase6 \
+        verify-all demo-reset \
         gen-check clean
 
 help: ## Show this help
@@ -100,6 +101,26 @@ verify-phase4: ## Run the Phase 4 acceptance checks (needs a running backend)
 
 verify-phase5: ## Run the Phase 5 acceptance checks (needs a running backend)
 	@python3 scripts/verify_phase5.py
+
+verify-phase6: ## Run the Phase 6 demo-readiness checks (needs a seeded, running backend)
+	@python3 scripts/verify_phase6.py
+
+verify-all: ## Every acceptance script, each with the seed state it expects
+	# Phases 3-5 were written against an accounts-only database, which is what
+	# seed_demo produced at the time. Their assertions are unchanged; only the
+	# precondition is restored. Phase 6 needs the full dataset instead.
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py seed_demo --reset --accounts-only
+	@python3 scripts/verify_phase3.py
+	@python3 scripts/verify_phase4.py
+	@python3 scripts/verify_phase5.py
+	@$(MAKE) demo-reset
+	@python3 scripts/verify_phase6.py
+	@$(MAKE) demo-reset
+	@echo ""
+	@echo "All acceptance scripts passed, and the demo dataset is clean."
+
+demo-reset: ## Rebuild the clean demonstration dataset
+	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py seed_demo --reset
 
 gen: ## Regenerate the shared domain constants
 	@python3 scripts/gen_shared.py

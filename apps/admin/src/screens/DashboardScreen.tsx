@@ -9,14 +9,21 @@ import { useCallback } from "react";
 import { fetchDashboard } from "../api/admin";
 import { navigate } from "../router";
 import { rupeesShort } from "../ui/format";
-import { ErrorPanel, Loading, ScreenHead, StatGrid, StatTile } from "../ui/primitives";
+import {
+  ErrorPanel,
+  Loading,
+  ScreenHead,
+  StaleBanner,
+  StatGrid,
+  StatTile,
+} from "../ui/primitives";
 import { useEndpoint } from "../ui/useEndpoint";
 
 /** The dashboard re-reads on a timer: it is the screen left open on a wall. */
 const POLL_MS = 15_000;
 
 export function DashboardScreen() {
-  const { load, lastRead, refresh } = useEndpoint(
+  const { load, lastRead, staleError, refresh } = useEndpoint(
     useCallback(() => fetchDashboard(), []),
     POLL_MS,
   );
@@ -43,6 +50,8 @@ export function DashboardScreen() {
           Refresh
         </button>
       </ScreenHead>
+
+      {staleError && <StaleBanner message={staleError} onRetry={() => void refresh()} />}
 
       {sos.open > 0 && (
         <button type="button" className="banner banner-alert" onClick={() => navigate("sos")}>
