@@ -78,6 +78,14 @@ npm run dev          # http://localhost:5173
 > Vite binds to `localhost`. On some systems `127.0.0.1` will not resolve —
 > use `http://localhost:5173`, or `npm run dev -- --host` to bind all interfaces.
 
+Sign in with an **ADMIN** account. After `manage.py seed_demo` that is
+`+919000000303` / `demo-pass-1234`. A student's or driver's credentials are
+refused by the backend before a token is issued, so they cannot open the panel.
+
+If you run the panel on a port other than 5173, add that origin to
+`DJANGO_CORS_ALLOWED_ORIGINS` in `backend/api/.env` — otherwise every call fails
+CORS and the panel reports it cannot reach the backend.
+
 ### Admin commands
 
 ```bash
@@ -156,6 +164,13 @@ in demo mode and reports `"demo"` for that integration at `/api/v1/health/`.
 **Admin panel shows "Could not reach the backend"** — start Django, and check
 `VITE_API_BASE_URL` in `apps/admin/.env.local`. CORS origins are set by
 `DJANGO_CORS_ALLOWED_ORIGINS` in the backend `.env`.
+
+**Admin panel returns 404 on `/admin/…`** — a Django server started before these
+routes existed is still running. Restart `make backend`; the contract version at
+`/api/v1/health/` should read `0.2.0`.
+
+**"That account is not an administrator"** — you signed in with a student or
+driver phone number. Use an ADMIN account; `manage.py createsuperuser` makes one.
 
 **Mobile app cannot reach the backend** — `localhost` on an emulator is the
 emulator, not your machine. Use `10.0.2.2` on Android, or your LAN IP on a real

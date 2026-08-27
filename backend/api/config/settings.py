@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "payments",
     "safety",
     "engagement",
+    "console",
 ]
 
 MIDDLEWARE = [

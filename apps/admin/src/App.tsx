@@ -1,113 +1,170 @@
-/** STCL admin panel shell.
+/** The STCL admin panel shell.
  *
- * Phase 0 scope: prove the admin app talks to the Django backend and shares the
- * same domain contract. Driver verification, ride monitoring and complaint
- * handling screens arrive in later phases.
+ * Seven screens and one read-only extra, behind a sign-in. The shell owns the
+ * navigation and the backend-status footer; every screen owns its own data.
+ *
+ * Deliberately not here: any authorisation logic. A screen's buttons come from
+ * what the backend allows, not from a role check in this file.
  */
 
 import { useEffect, useState } from "react";
-import { ApiError, fetchHealth, type HealthResponse } from "./api/client";
-import { rideStates, rideTransitions, roles } from "./domain/generated";
-import { SosQueue } from "./SosQueue";
+import { fetchHealth, type HealthResponse } from "./api/client";
+import { SessionProvider } from "./auth/session";
+import { useSession } from "./auth/sessionContext";
+import { hrefFor, ROUTE_TITLES, ROUTES, useRoute, type Route } from "./router";
+import { ComplaintsScreen } from "./screens/ComplaintsScreen";
+import { DashboardScreen } from "./screens/DashboardScreen";
+import { DriversScreen } from "./screens/DriversScreen";
+import { LoginScreen } from "./screens/LoginScreen";
+import { PaymentsScreen } from "./screens/PaymentsScreen";
+import { RidesScreen } from "./screens/RidesScreen";
+import { SosScreen } from "./screens/SosScreen";
+import { StudentsScreen } from "./screens/StudentsScreen";
+import { VerificationScreen } from "./screens/VerificationScreen";
 import "./App.css";
 
-type LoadState =
-  | { status: "loading" }
-  | { status: "ready"; health: HealthResponse }
-  | { status: "error"; message: string };
-
 export default function App() {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
+  return (
+    <SessionProvider>
+      <Panel />
+    </SessionProvider>
+  );
+}
+
+function Panel() {
+  const { isSignedIn } = useSession();
+  if (!isSignedIn) return <LoginScreen />;
+  return <Shell />;
+}
+
+function Shell() {
+  const { user, signOut } = useSession();
+  const { route, id } = useRoute();
+
+  return (
+    <div className="layout">
+      <Sidebar active={route} />
+
+      <main className="content">
+        <div className="topbar">
+          <span className="crumb">{ROUTE_TITLES[route]}</span>
+          <div className="topbar-right">
+            <span className="muted">
+              {user?.full_name} · <span className="mono">{user?.phone}</span>
+            </span>
+            <button type="button" className="secondary small-button" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
+
+        <div className="screen">
+          <Screen route={route} id={id} />
+        </div>
+
+        <BackendStatus />
+      </main>
+    </div>
+  );
+}
+
+function Screen({ route, id }: { route: Route; id: string | null }) {
+  switch (route) {
+    case "dashboard":
+      return <DashboardScreen />;
+    case "verification":
+      return <VerificationScreen />;
+    case "students":
+      return <StudentsScreen />;
+    case "drivers":
+      return <DriversScreen />;
+    case "rides":
+      return <RidesScreen rideId={id} />;
+    case "sos":
+      return <SosScreen />;
+    case "complaints":
+      return <ComplaintsScreen />;
+    case "payments":
+      return <PaymentsScreen />;
+  }
+}
+
+/** Payments sits below a divider: it is a read-only extra, not a core screen. */
+const CORE_ROUTES = ROUTES.filter((route) => route !== "payments");
+
+function Sidebar({ active }: { active: Route }) {
+  return (
+    <nav className="sidebar" aria-label="Admin sections">
+      <div className="brand">
+        <strong>STCL</strong>
+        <span className="muted">Admin</span>
+      </div>
+
+      <ul>
+        {CORE_ROUTES.map((route) => (
+          <li key={route}>
+            <a
+              href={hrefFor(route)}
+              className={route === active ? "nav-item nav-active" : "nav-item"}
+              aria-current={route === active ? "page" : undefined}
+            >
+              {ROUTE_TITLES[route]}
+            </a>
+          </li>
+        ))}
+      </ul>
+
+      <div className="nav-divider" />
+
+      <ul>
+        <li>
+          <a
+            href={hrefFor("payments")}
+            className={active === "payments" ? "nav-item nav-active" : "nav-item"}
+            aria-current={active === "payments" ? "page" : undefined}
+          >
+            {ROUTE_TITLES.payments}
+            <span className="nav-hint">read-only</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  );
+}
+
+/** The footer that says which integrations are real. Honest by construction. */
+function BackendStatus() {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     fetchHealth()
-      .then((health) => {
-        if (!cancelled) setState({ status: "ready", health });
+      .then((result) => {
+        if (!cancelled) setHealth(result);
       })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        const message =
-          error instanceof ApiError
-            ? `Backend returned ${error.status}. Is the Django server running?`
-            : "Could not reach the backend. Start it with: make backend";
-        setState({ status: "error", message });
+      .catch(() => {
+        // The screens already report a backend they cannot reach; the footer
+        // simply stays quiet rather than adding a second alarm.
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  if (!health) return null;
+
   return (
-    <main className="shell">
-      <header>
-        <h1>STCL Admin</h1>
-        <p className="subtitle">Student Commute and Logistics — control panel</p>
-      </header>
-
-      <section>
-        <h2>Backend status</h2>
-        {state.status === "loading" && <p>Checking backend…</p>}
-        {state.status === "error" && <p className="error">{state.message}</p>}
-        {state.status === "ready" && (
-          <dl className="status-grid">
-            <dt>Service</dt>
-            <dd>{state.health.status}</dd>
-            <dt>Database</dt>
-            <dd>{state.health.database}</dd>
-            <dt>Contract version</dt>
-            <dd>{state.health.contract_version}</dd>
-            <dt>Demo mode</dt>
-            <dd>{state.health.demo_mode ? "on" : "off"}</dd>
-            {Object.entries(state.health.integrations).map(([name, mode]) => (
-              <IntegrationRow key={name} name={name} mode={mode} />
-            ))}
-          </dl>
-        )}
-      </section>
-
-      <SosQueue />
-
-      <section>
-        <h2>Roles ({roles.length})</h2>
-        <ul className="chips">
-          {roles.map((role) => (
-            <li key={role.value}>{role.label}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section>
-        <h2>Ride state machine</h2>
-        <ul className="transitions">
-          {rideStates.map((rideState) => {
-            const next = rideTransitions[rideState.value];
-            return (
-              <li key={rideState.value}>
-                <code>{rideState.value}</code>
-                {" → "}
-                {next.length > 0 ? next.join(", ") : <em>terminal</em>}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <footer>
-        <p>
-          Emergency monitoring is live. Driver verification, ride monitoring and
-          complaint handling are not built yet.
-        </p>
-      </footer>
-    </main>
-  );
-}
-
-function IntegrationRow({ name, mode }: { name: string; mode: string }) {
-  return (
-    <>
-      <dt>{name}</dt>
-      <dd className={mode === "configured" ? "ok" : "muted"}>{mode}</dd>
-    </>
+    <footer className="status-bar">
+      <span>
+        Backend <strong className={health.status === "ok" ? "ok" : "error"}>{health.status}</strong>
+      </span>
+      <span>contract {health.contract_version}</span>
+      {Object.entries(health.integrations).map(([name, mode]) => (
+        <span key={name} className={mode === "configured" ? "ok" : "muted"}>
+          {name}: {mode}
+        </span>
+      ))}
+      {health.demo_mode && <span className="muted">demo mode</span>}
+    </footer>
   );
 }

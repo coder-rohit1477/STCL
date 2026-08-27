@@ -5,12 +5,15 @@ from __future__ import annotations
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts import services
+from accounts import services, verification
 from accounts.serializers import (
+    DriverDocumentSubmitSerializer,
+    DriverProfileSerializer,
     GuardianAuthoriseSerializer,
     GuardianLinkSerializer,
     GuardianPermissionsSerializer,
@@ -18,13 +21,20 @@ from accounts.serializers import (
     RegistrationSerializer,
     UserSerializer,
 )
-from core.permissions import IsGuardian, IsStudent
+from core.permissions import IsDriver, IsGuardian, IsStudent
 
 
 def _student_profile(request):
     profile = getattr(request.user, "student_profile", None)
     if profile is None:
         raise PermissionDenied("No student profile is attached to this account.")
+    return profile
+
+
+def _driver_profile(request):
+    profile = getattr(request.user, "driver_profile", None)
+    if profile is None:
+        raise PermissionDenied("No driver profile is attached to this account.")
     return profile
 
 
@@ -123,3 +133,53 @@ class GuardianStudentListView(APIView):
     def get(self, request):
         links = services.students_for(request.user)
         return Response(GuardianStudentSerializer(links, many=True).data)
+
+
+# ------------------------------------------- Phase 5: driver documents
+
+
+class DriverProfileView(APIView):
+    """The driver's own verification status.
+
+    The screen that answers "why can I not go online yet?" — verification state,
+    the rejection reason if there is one, and which of the three documents are
+    on file.
+    """
+
+    permission_classes = [IsDriver]
+
+    @extend_schema(
+        responses={200: DriverProfileSerializer},
+        summary="My driver profile and verification status",
+    )
+    def get(self, request):
+        profile = _driver_profile(request)
+        return Response(DriverProfileSerializer(profile, context={"request": request}).data)
+
+
+class DriverDocumentSubmitView(APIView):
+    """Submit documents for admin review.
+
+    Accepts JSON (reference numbers only) or multipart (with scans attached), so
+    the same endpoint serves a device with a file picker and one without.
+
+    A driver cannot verify themselves: there is no field here that sets
+    `verification_state`, and submitting always lands them in PENDING and takes
+    them offline until an admin has looked.
+    """
+
+    permission_classes = [IsDriver]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    @extend_schema(
+        request=DriverDocumentSubmitSerializer,
+        responses={200: DriverProfileSerializer},
+        summary="Submit driver documents for verification",
+    )
+    def post(self, request):
+        serializer = DriverDocumentSubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = verification.submit_documents(
+            driver=_driver_profile(request), **serializer.validated_data
+        )
+        return Response(DriverProfileSerializer(profile, context={"request": request}).data)

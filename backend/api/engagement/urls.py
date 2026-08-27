@@ -3,6 +3,8 @@
 from django.urls import path
 
 from engagement.views import (
+    ComplaintDetailView,
+    ComplaintListCreateView,
     DeviceTokenView,
     MarkAllReadView,
     MarkReadView,
@@ -27,5 +29,12 @@ urlpatterns = [
         "notifications/<uuid:public_id>/read/",
         MarkReadView.as_view(),
         name="notification-read",
+    ),
+    # Complaints (every role files their own; an admin sees them all)
+    path("complaints/", ComplaintListCreateView.as_view(), name="complaint-list-create"),
+    path(
+        "complaints/<uuid:public_id>/",
+        ComplaintDetailView.as_view(),
+        name="complaint-detail",
     ),
 ]

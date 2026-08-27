@@ -6,19 +6,20 @@ app for students and drivers, a Django REST backend, and a React admin panel.
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 4 — Payments, Maps and Visual Live Tracking.**
-> On top of the booking flow, ride lifecycle and guardian/SOS layer: a student
-> pays a fixed fare through a sandbox gateway with **server-side signature
-> verification**, or covers their commute with a monthly plan that only a
-> verified payment can activate. Student, driver and guardian screens all show a
-> map of the ride from one shared tracking feed, with an ETA and remaining
-> distance.
+> **Status: Phase 5 — Admin Panel, Admin Authentication and Driver Verification.**
+> An administrator now signs in to the React panel with a phone number and a
+> password — no pasted tokens — and works seven screens backed by live data:
+> Dashboard, Driver Verification, Students, Drivers, Rides, SOS and Complaints,
+> plus a read-only Payments ledger. A driver submits documents, an admin approves
+> or rejects them with a reason, and only then can that driver go online: the
+> SRS's approval gate is a real rule, enforced server-side.
 >
-> **No real money moves** — the gateway is a sandbox. **Google Maps is
-> unproven**: with no API key available, what has been seen working is the
-> labelled "Preview map" fallback. Real GPS, push delivery, recurring billing and
-> refunds are still **not built**.
-> See [`docs/PHASE-4.md`](docs/PHASE-4.md).
+> **Not built:** document *file* upload from the app (a driver submits reference
+> numbers, and every screen says which documents have no scan), admin edits of any
+> record, refunds, and push delivery. **The panel has not been rendered in a
+> browser** in this phase — no browser was available; it typechecks, builds, has
+> 70 unit tests, and every endpoint it calls was exercised over HTTP.
+> See [`docs/PHASE-5.md`](docs/PHASE-5.md).
 
 ## Repository layout
 
@@ -62,6 +63,12 @@ make backend    # Django on http://127.0.0.1:8000
 make admin      # admin panel on http://localhost:5173
 make test       # backend + admin test suites
 make test-all   # the above plus the Flutter suite
+```
+
+Then seed the demo accounts and sign in to the panel as `+919000000303`:
+
+```bash
+cd backend/api && ./.venv/bin/python manage.py seed_demo
 ```
 
 Full instructions, including the Flutter app and the database options, are in
@@ -121,6 +128,90 @@ builds real Google Static Maps URLs; without one, every client draws a route fro
 normalised geometry and badges it **"Preview map"**, never Google's name. The ETA
 is `distance / 22 km/h` and says so: it is not traffic-aware.
 
+## Driver verification
+
+The SRS requires that an administrator approve a driver's documents before that
+driver can access the platform. That is a gate, not a flag:
+
+```
+driver registers ──► submits documents ──► PENDING
+                                             │
+                              admin reviews  │  licence · government ID · vehicle RC
+                                             ▼
+                            APPROVE ──► VERIFIED ──► driver may go ONLINE
+                            REJECT  ──► REJECTED ──► resubmit ──► PENDING
+```
+
+Submitting always lands a driver in PENDING **and takes them offline** — a
+submission nobody has reviewed must not leave them in the dispatch pool. There is
+no field on the request that could set a verification state, so a driver cannot
+verify themselves; `VERIFIED` is terminal, so a verified driver cannot swap the
+licence an admin approved. Approving verifies the driver's active vehicle in the
+same move (the admin reviewed all three documents together) but does **not** put
+them online — that stays their decision.
+
+Every ride endpoint has checked `can_accept_rides` (verified **and** online) since
+Phase 1. Phase 5 only added the two ends of the flow.
+
+The mobile app submits document **reference numbers**; the API accepts multipart
+uploads too, and each document reports `has_file` honestly. Where no scan is
+attached, the admin panel says *"Number declared, no scan attached"* rather than
+showing an empty frame.
+
+## The admin panel
+
+```
+Admin ──► login ──► JWT ──► Admin panel
+```
+
+`POST /api/v1/admin/login/` is a wrapper around the shared token endpoint — the
+same `RefreshToken.for_user`, so `/auth/token/refresh/` still works — that adds a
+role gate **at issue time**: a student's correct password returns 403 and no
+token. Checking the role in the panel's JavaScript would have been advice; the
+token would still exist and still work against the API.
+
+| Screen | Shows |
+|---|---|
+| Dashboard | live counts: students, drivers, verified, pending, active rides, completed, revenue, active SOS, open complaints |
+| Driver Verification | the queue, the three documents, approve / reject with a reason |
+| Students | the register, searchable |
+| Drivers | every driver, at every verification state |
+| Rides | requested · active · completed · cancelled, plus a ride detail with both parties, the vehicle, the map and an ETA |
+| SOS | the emergency queue — acknowledge and resolve |
+| Complaints | Open · In review · Resolved, with an admin response the reporter reads |
+| Payments | a **read-only** ledger |
+
+Every figure is a live aggregate — there is not a hardcoded number in the panel.
+
+**What an admin cannot do.** Move a ride (`POST /admin/rides/<id>/` → 405), write
+a payment (`POST /admin/payments/` → 405), or edit any student or driver record.
+The lifecycle belongs to the assigned driver and a payment reaches PAID only by
+presenting a signature the server verifies; no amount of admin authority
+substitutes for either. The panel is a monitoring and approval surface, and its
+three write endpoints delegate to the owning app's service so there is one writer
+per concern.
+
+The ride detail's map, ETA and remaining distance come from the *same* functions
+the student and guardian screens use, over the same persisted pings — so the
+admin view cannot disagree with the student's about where a driver is.
+
+## Complaints
+
+```
+OPEN ──► IN_REVIEW ──► RESOLVED
+   │           └─────► DISMISSED
+   └──► RESOLVED / DISMISSED
+```
+
+Any role can file one, optionally against a ride they were party to — anyone else
+gets 404. Only an admin moves one on, and closing it **requires** a response,
+because "Resolved" with no explanation tells the student nothing. The response
+appears on the reporter's own copy.
+
+Resolving a complaint never moves the ride it is about, the same way an SOS never
+does: the state machines are independent by construction, and tests assert the
+ride row is unchanged across a complaint's whole lifecycle.
+
 ## Safety
 
 An **SOS** has its own state machine, deliberately independent of the ride's —
@@ -137,7 +228,9 @@ A guardian's access is granted by the student, revocable at any time, and
 **read-only**: no guardian token can reach any ride-changing endpoint.
 
 Nothing is actually delivered in this phase: every alert row is written
-`delivered=false` with a reason, and `Notification.pushed_at` stays null.
+`delivered=false` with a reason, and `Notification.pushed_at` stays null. An
+admin sees an open alert in the panel's SOS queue within ten seconds and can
+acknowledge or resolve it there.
 
 ## Payments
 
@@ -186,3 +279,4 @@ cd backend/api && ./.venv/bin/python manage.py seed_demo
 - [`docs/PHASE-2.md`](docs/PHASE-2.md) — lifecycle and tracking phase
 - [`docs/PHASE-3.md`](docs/PHASE-3.md) — guardian, SOS and notifications phase
 - [`docs/PHASE-4.md`](docs/PHASE-4.md) — payments, maps and visual tracking phase
+- [`docs/PHASE-5.md`](docs/PHASE-5.md) — admin panel, admin auth and driver verification

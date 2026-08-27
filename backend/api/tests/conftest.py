@@ -115,8 +115,13 @@ def vehicle(db, verified_online_driver):
 
 
 @pytest.fixture
-def api():
-    """An unauthenticated DRF client with a helper to sign in as a user."""
+def api_factory():
+    """Build an unauthenticated DRF client with a sign-in helper.
+
+    A factory as well as a single client, because a test that spans two roles
+    (a driver submitting and an admin approving) needs two independent sessions
+    rather than one whose credentials keep being overwritten.
+    """
     from rest_framework.test import APIClient
 
     class Client(APIClient):
@@ -133,7 +138,13 @@ def api():
             self.credentials()
             return self
 
-    return Client()
+    return Client
+
+
+@pytest.fixture
+def api(api_factory):
+    """The default client. Every phase before 5 uses this one."""
+    return api_factory()
 
 
 TRIP = {
@@ -283,4 +294,69 @@ def emergency_contact(db, student):
         phone="+919000000505",
         relationship="Mother",
         priority=1,
+    )
+
+
+# --- Phase 5 fixtures ------------------------------------------------------
+
+
+@pytest.fixture
+def unverified_driver(db):
+    """A registered driver who has submitted nothing yet.
+
+    Distinct from `driver`, which other phases' tests mutate — the verification
+    tests need a driver whose starting point is untouched.
+    """
+    user = User.objects.create_user(
+        phone="+919000000008",
+        password="demo-pass-1234",
+        full_name="Nikhil Newdriver",
+        role=domain.ROLE_DRIVER,
+    )
+    DriverProfile.objects.create(user=user, licence_number="RJ14-2026-0008")
+    return user
+
+
+@pytest.fixture
+def submitted_driver(db, unverified_driver):
+    """A driver whose documents are in the admin queue: PENDING, submitted."""
+    from accounts import verification
+
+    verification.submit_documents(
+        driver=unverified_driver.driver_profile,
+        licence_number="RJ14-2026-0008",
+        identity_number="AADHAAR-XXXX-8888",
+    )
+    unverified_driver.driver_profile.refresh_from_db()
+    return unverified_driver
+
+
+@pytest.fixture
+def admin_api(api_factory, admin_user):
+    """A client signed in through the admin panel's own login endpoint.
+
+    Its **own** client, not the shared `api` one: an admin test usually also
+    acts as a student or a driver, and two roles sharing one client would take
+    turns clearing each other's credentials.
+    """
+    client = api_factory()
+    response = client.post(
+        "/api/v1/admin/login/",
+        {"phone": admin_user.phone, "password": "demo-pass-1234"},
+    )
+    assert response.status_code == 200, response.content
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.json()['access']}")
+    return client
+
+
+@pytest.fixture
+def complaint(db, student, completed_ride):
+    """A student's complaint about a ride they took."""
+    from engagement import complaints
+
+    return complaints.raise_complaint(
+        raised_by=student,
+        subject="Driver took a long detour",
+        description="We went the long way round and the trip took twice as long.",
+        ride_public_id=completed_ride.public_id,
     )

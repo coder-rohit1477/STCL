@@ -1,7 +1,7 @@
 # Demo guide
 
 Development accounts and the exact sequence to show the booking flow, the ride
-lifecycle and live tracking.
+lifecycle, live tracking, payments and the admin panel.
 
 ## Seeding
 
@@ -20,14 +20,18 @@ weak accounts against a real deployment.
 |---|---|---|---|
 | Student | `+919000000101` | Sarah Sharma | Verified |
 | Driver | `+919000000202` | David Kumar | **Verified + ONLINE**, vehicle `RJ14-CA-2026` |
-| Admin | `+919000000303` | Asha Menon | Superuser (Django admin) |
+| Driver | `+919000000606` | Rahul Verma | **PENDING**, documents submitted, vehicle `RJ14-CB-0606` |
+| Admin | `+919000000303` | Asha Menon | Signs in to the **web panel**; also a Django superuser |
 | Guardian | `+919000000404` | Meera Sharma | **Authorised** for Sarah as "Mother" |
 
-Sarah also has one emergency contact seeded (`+919000000505`), so an SOS has
-somewhere to fan out to.
+Rahul is seeded deliberately: he is the driver waiting in the admin verification
+queue, so that flow has something real to approve on a fresh database. Sarah also
+has one emergency contact (`+919000000505`) so an SOS has somewhere to fan out to,
+and two complaints — one OPEN, one IN_REVIEW — so the admin complaint queue is
+not empty either.
 
-Password for all three comes from `STCL_DEMO_PASSWORD` in `backend/api/.env`,
-defaulting to `demo-pass-1234`.
+Password for every account comes from `STCL_DEMO_PASSWORD` in
+`backend/api/.env`, defaulting to `demo-pass-1234`.
 
 **These are development credentials.** They live in `.env` (gitignored) with a
 plainly-labelled default; nothing secret is committed. Never reuse them anywhere
@@ -150,18 +154,11 @@ still loads. Turn it back on and tracking returns.
 26. Sign in as Meera or check her notification bell: an **Emergency alert**
     notification is waiting.
 
-**Admin side.** Open the admin panel (`make admin`), paste an admin access token
-into the Emergency queue, and the alert appears with Sarah's name, student ID,
-phone, location, her ride's state and the recipient count. **Acknowledge** →
-state becomes `ACKNOWLEDGED`. **Resolve** → it leaves the queue.
-
-Get an admin token with:
-
-```bash
-curl -s -X POST http://127.0.0.1:8000/api/v1/auth/token/ \
-  -H 'Content-Type: application/json' \
-  -d '{"phone":"+919000000303","password":"demo-pass-1234"}'
-```
+**Admin side.** Open the admin panel (`make admin`), sign in as `+919000000303`
+and go to **SOS**. The alert appears — within ten seconds, unprompted — with
+Sarah's name, student ID, phone, location, her ride's state and the recipient
+count. **Acknowledge** → `ACKNOWLEDGED`. **Resolve** → it moves to the *All
+alerts* tab.
 
 **The point worth making:** while all of that happens, the ride keeps its own
 state. Press SOS mid-trip and the ride is still `IN_PROGRESS`; the driver can
@@ -229,6 +226,61 @@ Student dashboard → **Monthly commute** → *Set up a plan*:
 
 Say plainly that billing is not automatic: one test payment activates one month,
 with no mandate and no renewal.
+
+### The admin panel (Phase 5)
+
+Run the backend (`make backend`) and the panel (`make admin`, on
+<http://localhost:5173>).
+
+**Sign in.** `+919000000303` / `demo-pass-1234`. There is no pasted token any
+more. Worth showing: try the *student's* phone number and password — the backend
+returns 403 and issues no token at all, so the refusal is a rule rather than a
+hidden button.
+
+**Dashboard.** Every figure is a live aggregate from `GET /admin/dashboard/`:
+students, drivers, verified, pending, active rides, completed, revenue, active
+SOS, open complaints. If an alert is open or a driver is waiting, a banner at the
+top links straight to that screen. The revenue tile says **sandbox** underneath —
+no real money has moved.
+
+**Driver Verification** — the strongest flow to show:
+
+1. Rahul Verma is in the queue with three documents: licence, government ID and
+   vehicle RC. Each says whether a scan is attached; here each is a declared
+   number, and the panel says so rather than showing an empty frame.
+2. Press **Reject**, type a reason, confirm. Now sign in to the mobile app as
+   `+919000000606` — the dashboard shows the reason and a **Submit documents**
+   button. Resubmit; the panel's queue has him back.
+3. Press **Approve**. He becomes VERIFIED, the RC is verified with him, and the
+   auditor's name is recorded — but he is *not* put online. That stays his choice.
+4. In the app, pull to refresh: **Verified**. The availability switch now moves,
+   and he starts receiving ride requests.
+
+Try approving twice: 400. Try approving from a driver's own token: 403.
+
+**Rides.** Tabs for Active, Requested, Completed, Cancelled and All. Each row
+carries the student, the driver, the vehicle, the fare and the state. Book a ride
+as Sarah and accept it as David, then watch it appear under **Active** — and note
+that a REQUESTED ride is on its own tab, because nobody is driving yet.
+
+Click the ride. The detail shows both parties, the vehicle, the distance, the ETA
+and a map. Advance the simulated feed (`simulate_ride`, below) and refresh: the
+driver marker moves. Open the student's app side by side — same position, same
+ETA, because both read `GET /rides/<id>/track/`.
+
+**SOS.** Press SOS in the student app. The alert appears in the panel within ten
+seconds with the student, their phone, the coordinates and the ride state.
+Acknowledge it, then check the ride — still IN_PROGRESS. Resolve it and it moves
+to the *All alerts* tab.
+
+**Complaints.** Open a completed ride in the student app → **Report a problem**.
+It lands on the panel's *Open* tab. Move it to *In review*, then try to resolve it
+with an empty response — 400. Write one, resolve, and read it back on the
+student's own complaint list.
+
+**Payments** is a small read-only ledger. Point out that there is no button to
+mark a payment paid: a payment reaches PAID only by presenting a signature the
+server verifies.
 
 ## Verifying the same flow from the terminal
 
@@ -329,6 +381,56 @@ signature, cannot read another student's payments or plans, that a revoked
 guardian loses the map along with the location, and that `rideTransitions` is
 byte-for-byte what Phase 0 locked.
 
+### Phase 5 from the terminal
+
+```bash
+API=http://127.0.0.1:8000/api/v1
+
+# Admin sign-in. A student's credentials here return 403 and no token.
+A=$(curl -s -X POST $API/admin/login/ -H 'Content-Type: application/json' \
+  -d '{"phone":"+919000000303","password":"demo-pass-1234"}' | jq -r .access)
+
+# The dashboard the panel renders.
+curl -s $API/admin/dashboard/ -H "Authorization: Bearer $A" | jq \
+  '{students:.students.total, drivers:.drivers.total,
+    verified:.drivers.verified, pending:.drivers.pending,
+    active:.rides.active, completed:.rides.completed,
+    revenue:.revenue.collected, sos:.sos.open}'
+
+# The verification queue, and the three documents an admin reviews.
+DRIVER=$(curl -s "$API/admin/drivers/?awaiting_review=true" \
+  -H "Authorization: Bearer $A" | jq -r '.[0].id')
+curl -s "$API/admin/drivers/$DRIVER/" -H "Authorization: Bearer $A" \
+  | jq '.documents[] | {kind, reference, has_file}'
+
+# Approve. The driver becomes VERIFIED and their RC is verified with them.
+curl -s -X POST $API/admin/drivers/$DRIVER/approve/ \
+  -H "Authorization: Bearer $A" | jq '{verification_state, verified_by_name,
+    is_online, rc: .vehicle.verification_state}'
+
+# Monitoring: what is on the road right now.
+curl -s "$API/admin/rides/?state=ACTIVE" -H "Authorization: Bearer $A" \
+  | jq '.[] | {reference, student_name, driver_name, vehicle_registration, state}'
+
+# There is no admin path that moves a ride, or writes a payment.
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $API/admin/rides/$RID/ \
+  -H "Authorization: Bearer $A"          # 405
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $API/admin/payments/ \
+  -H "Authorization: Bearer $A"          # 405
+```
+
+Or run the whole acceptance chain at once:
+
+```bash
+make verify-phase5        # 107/107 checks over real HTTP
+```
+
+It walks registration → documents → PENDING → admin approval → VERIFIED → ONLINE
+→ booking → active-ride monitoring → SOS → complaint resolution, and additionally
+proves that a non-admin never receives a panel token, that a driver cannot verify
+themselves, that an admin cannot move a ride or write a payment, and that neither
+an SOS nor a complaint touches `rideTransitions`.
+
 ## Not in this phase
 
 Be explicit about these if asked — none of them are implemented:
@@ -354,12 +456,26 @@ Be explicit about these if asked — none of them are implemented:
   runs for one month. No mandate, no auto-renewal, no second charge.
 - No Firebase Cloud Messaging. Six `Notification` rows are written per completed
   ride and `pushed_at` stays null — nothing is pushed. Clients poll.
-- No admin panel screens for verification, monitoring or complaints.
 - No **delivery** of alerts or notifications. Every `SOSAlert` is recorded
   `delivered=false` with a reason; `Notification.pushed_at` is always null. No
   SMS, no call, no push. Both apps say so on screen.
-- No admin sign-in — the emergency queue takes a pasted access token, and says
-  so.
+- **No document file upload from the app.** A driver submits reference *numbers*.
+  `POST /driver/documents/` accepts multipart and writes real files, but no client
+  attaches one — adding a file picker plugin was out of scope. Both the panel and
+  the driver's screen say "no scan attached" rather than implying a document is on
+  file. Do not claim a scanned licence was reviewed.
+- **The admin panel has not been rendered in a browser** during this phase — no
+  browser was available in the build environment. It typechecks, lints, builds and
+  its API layer has 70 unit tests; every endpoint it calls was exercised over HTTP.
+  The pixels are unproven.
+- **No admin edits.** An admin cannot change a student's or driver's details,
+  deactivate an account, reassign a ride or issue a refund. The panel monitors and
+  approves; that is the whole scope.
+- **Student verification is not reviewable.** The register shows a student's
+  verification state, but nothing moves it except `seed_demo`.
+- **The panel polls** (10–20 s). Two admins on one queue can each see a stale row
+  for up to one interval; the backend refuses the second action, so the outcome is
+  a clear error rather than a double-approve.
 - No emergency-contact UI. The endpoints exist and `seed_demo` creates one, but a
   student cannot add contacts from the app yet.
 - No device GPS for SOS: the button sends the ride's last tracked position.

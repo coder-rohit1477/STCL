@@ -121,6 +121,57 @@ class Complaint(TimeStampedModel):
 
     class Meta(TimeStampedModel.Meta):
         db_table = "engagement_complaint"
+        indexes = [
+            # Serves the admin queue, filtered by state.
+            models.Index(fields=["state", "-created_at"], name="complaint_state_created_idx"),
+            models.Index(fields=["raised_by", "-created_at"], name="complaint_raiser_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.subject} [{self.state}]"
+
+    # -- lifecycle ----------------------------------------------------------
+    #
+    # A complaint runs on its own four-state machine. Resolving one never moves
+    # the ride it is about: `Ride.transition_to` is not called from here, and a
+    # test asserts the ride is unchanged across a complaint's whole lifecycle.
+
+    @property
+    def is_open(self) -> bool:
+        return self.state not in domain.TERMINAL_COMPLAINT_STATES
+
+    @property
+    def allowed_transitions(self) -> list[str]:
+        return domain.allowed_complaint_transitions(self.state)
+
+    #: Fields `transition_to` may write.
+    TRANSITION_FIELDS = ("state", "resolution_note", "handled_by", "resolved_at")
+
+    def transition_to(
+        self,
+        target: str,
+        *,
+        actor=None,
+        response: str = "",
+        save: bool = True,
+    ) -> None:
+        """Move the complaint to `target`, refusing anything the contract forbids."""
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+
+        from core.exceptions import InvalidStateTransition
+
+        if target not in dict(domain.COMPLAINT_STATE_CHOICES):
+            raise ValidationError(f"{target!r} is not a known complaint state.")
+        if not domain.can_transition_complaint(self.state, target):
+            raise InvalidStateTransition(self.state, target, self.allowed_transitions)
+
+        self.state = target
+        self.handled_by = actor
+        if response:
+            self.resolution_note = response
+        if target in domain.TERMINAL_COMPLAINT_STATES:
+            self.resolved_at = timezone.now()
+
+        if save:
+            self.save(update_fields=[*self.TRANSITION_FIELDS, "updated_at"])

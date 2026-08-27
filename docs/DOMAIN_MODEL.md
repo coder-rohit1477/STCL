@@ -1,7 +1,8 @@
 # Domain model
 
 The 12 core entities required by the SRS, plus five supporting tables. All exist
-in PostgreSQL as of Phase 0.
+in PostgreSQL as of Phase 0; later phases have only ever **added** nullable or
+blank columns to them.
 
 ## Entity relationships
 
@@ -55,10 +56,19 @@ EmergencyContact ──► User        DeviceToken ──► User
 **`StudentProfile`** — `university_id` (unique, the verification anchor),
 `college_name`, `home_address`, `verification_state`.
 
-**`DriverProfile`** — `licence_number`, `licence_document`, `identity_document`,
-`verification_state`, `rejection_reason`, `verified_by` (an ADMIN),
-`verified_at`, `is_online`, `average_rating`. `can_accept_rides` is true only
-when verified **and** online.
+**`DriverProfile`** — `licence_number`, `licence_document`, `identity_number`,
+`identity_document`, `documents_submitted_at`, `verification_state`,
+`rejection_reason`, `verified_by` (an ADMIN), `verified_at`, `is_online`,
+`average_rating`. `can_accept_rides` is true only when verified **and** online —
+that property is where the SRS's "an administrator must approve a driver" rule is
+actually enforced.
+
+`documents_submitted_at` is what separates *"waiting on the admin"* from *"waiting
+on the driver"*: null means nothing has been handed in, so the driver is not in
+anyone's queue. `verification_state` moves only through
+`transition_verification_to()`, which refuses anything
+`verificationTransitions` forbids — see
+[ARCHITECTURE.md](ARCHITECTURE.md#six-state-machines-one-of-them-privileged).
 
 **`Guardian`** — links a guardian's own `User` account to a `StudentProfile`.
 A first-class entity, not a field: it carries its own permissions
@@ -71,6 +81,11 @@ because the SRS gives guardians their own portal and their own alerts. Unique pe
 **`Vehicle`** — belongs to a `DriverProfile`. `registration_number` (unique),
 make, model, colour, `seat_capacity`, `registration_document`,
 `verification_state`, `is_active` (the driver's currently selected vehicle).
+
+The RC is **not** approved separately: an admin reviews the licence, the ID and
+the RC together, so `accounts.verification.approve` verifies the driver's active
+vehicle in the same move. Registering a different vehicle deactivates the
+previous one, which keeps `Ride.vehicle` unambiguous.
 
 ### Rides — `rides`
 
@@ -123,8 +138,15 @@ only live on the device.
 score 1–5. Constraints: one rating per rater per ride, and nobody can rate
 themselves.
 
-**`Complaint`** — user-reported issue with `state`, `resolution_note` and
-`handled_by` (an ADMIN), for the admin panel's complaint queue.
+**`Complaint`** — user-reported issue: `raised_by` (any role), optional `ride`,
+`subject`, `description`, `state`, `resolution_note` (the admin's response, which
+the reporter reads), `handled_by` (an ADMIN) and `resolved_at`. Indexed on
+`(state, -created_at)` for the admin queue and `(raised_by, -created_at)` for the
+reporter's own list.
+
+It carries its own four-state machine through `transition_to()`. Closing one
+requires a response, and **nothing here touches `Ride.state`** — a resolved
+complaint about a cancelled ride leaves that ride cancelled.
 
 ## SRS gaps this closes
 
@@ -139,5 +161,11 @@ flow, and `ZonalHeadOffice`). This implementation:
 - drops the unrelated banking entities entirely
 - keeps fixed pricing (`fare_amount` on `Ride`, no surge model), matching the
   SRS's explicit exclusion of AI-based dynamic pricing
+- makes the SRS's driver-approval requirement a real gate rather than a field: a
+  `DriverProfile` reaches VERIFIED only through an admin-authenticated endpoint,
+  the decision is attributed (`verified_by`), a rejection carries a reason the
+  driver can act on, and `IsVerifiedDriver` refuses every ride endpoint until then
+- gives `Complaint` an actual lifecycle and an admin response, so the report's
+  complaint-handling requirement is a workflow rather than a table
 
 The report should be corrected to match — see the notes in the project review.

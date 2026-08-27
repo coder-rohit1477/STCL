@@ -1,5 +1,5 @@
 // GENERATED FILE - do not edit. Source: packages/shared/domain.json
-// contract version: 0.1.0
+// contract version: 0.2.0
 
 enum Role {
   student('STUDENT', 'Student'),

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'core/api/api_client.dart';
 import 'core/domain/generated.dart';
 import 'features/auth/session.dart';
+import 'features/complaints/complaints_controller.dart';
+import 'features/complaints/complaints_repository.dart';
 import 'features/driver/driver_home.dart';
 import 'features/guardian/guardian_home.dart';
 import 'features/guardian/guardian_controller.dart';
@@ -18,6 +20,8 @@ import 'features/rides/rides_repository.dart';
 import 'features/safety/safety_repository.dart';
 import 'features/safety/sos_controller.dart';
 import 'features/student/student_home.dart';
+import 'features/verification/verification_controller.dart';
+import 'features/verification/verification_repository.dart';
 import 'shared/theme.dart';
 
 /// Root widget. One Flutter app, four role experiences.
@@ -33,6 +37,8 @@ class StclApp extends StatelessWidget {
     final notifications = NotificationsRepository(client);
     final guardians = GuardianRepository(client);
     final payments = PaymentsRepository(client);
+    final verification = VerificationRepository(client);
+    final complaints = ComplaintsRepository(client);
 
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
@@ -57,6 +63,12 @@ class StclApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => PaymentsController(payments)),
         ChangeNotifierProvider(
           create: (_) => SubscriptionsController(payments),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => VerificationController(verification),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => ComplaintsController(complaints),
         ),
       ],
       child: MaterialApp(
@@ -114,7 +126,8 @@ class _AdminRedirectNotice extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.all(24),
         child: Text(
-          'Admin accounts use the STCL web panel, not the mobile app.',
+          'Admin accounts use the STCL web panel, not the mobile app. Sign in '
+          'there with the same phone number and password.',
           textAlign: TextAlign.center,
         ),
       ),

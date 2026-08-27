@@ -109,7 +109,21 @@ class DriverProfile(TimeStampedModel):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="driver_profile")
     licence_number = models.CharField(max_length=40, unique=True)
     licence_document = models.FileField(upload_to="driver_docs/licence/", blank=True)
+    identity_number = models.CharField(
+        max_length=40,
+        blank=True,
+        help_text="Government ID reference the admin checks the identity document against.",
+    )
     identity_document = models.FileField(upload_to="driver_docs/identity/", blank=True)
+    documents_submitted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the driver last submitted their documents for review. Null means "
+            "nothing has been handed in yet, which is why the queue can tell "
+            "'awaiting the driver' apart from 'awaiting the admin'."
+        ),
+    )
     verification_state = models.CharField(
         max_length=16,
         choices=domain.VERIFICATION_STATE_CHOICES,
@@ -142,6 +156,75 @@ class DriverProfile(TimeStampedModel):
     @property
     def can_accept_rides(self) -> bool:
         return self.is_verified and self.is_online
+
+    # -- document verification ---------------------------------------------
+    #
+    # Its own small state machine, deliberately independent of the ride
+    # machine: verifying or rejecting a driver never moves a ride. What it does
+    # gate is `can_accept_rides`, which is where the SRS rule "an administrator
+    # must approve a driver before they access the platform" is actually
+    # enforced.
+
+    @property
+    def has_submitted_documents(self) -> bool:
+        return self.documents_submitted_at is not None
+
+    @property
+    def allowed_verification_transitions(self) -> list[str]:
+        return domain.allowed_verification_transitions(self.verification_state)
+
+    #: Fields `transition_verification_to` may write.
+    VERIFICATION_FIELDS = (
+        "verification_state",
+        "verified_at",
+        "verified_by",
+        "rejection_reason",
+        "is_online",
+    )
+
+    def transition_verification_to(
+        self,
+        target: str,
+        *,
+        actor: User | None = None,
+        reason: str = "",
+        save: bool = True,
+    ) -> None:
+        """Move the driver's verification to `target`, refusing an illegal move.
+
+        Raises InvalidStateTransition (HTTP 409) rather than persisting a state
+        the contract forbids — so a double-approve is an error, not a silent
+        no-op that re-stamps the auditor.
+        """
+        from core.exceptions import InvalidStateTransition
+
+        if target not in dict(domain.VERIFICATION_STATE_CHOICES):
+            raise ValueError(f"{target!r} is not a known verification state.")
+        if not domain.can_transition_verification(self.verification_state, target):
+            raise InvalidStateTransition(
+                self.verification_state, target, self.allowed_verification_transitions
+            )
+
+        from django.utils import timezone
+
+        self.verification_state = target
+        if target == domain.VERIFICATION_VERIFIED:
+            self.verified_at = timezone.now()
+            self.verified_by = actor
+            self.rejection_reason = ""
+        elif target == domain.VERIFICATION_REJECTED:
+            self.rejection_reason = reason
+            self.verified_at = None
+            self.verified_by = actor
+            # A rejected driver must not stay in the dispatch pool.
+            self.is_online = False
+        elif target == domain.VERIFICATION_PENDING:
+            # Resubmission after a rejection: the reason no longer applies.
+            self.rejection_reason = ""
+            self.verified_by = None
+
+        if save:
+            self.save(update_fields=[*self.VERIFICATION_FIELDS, "updated_at"])
 
 
 class Guardian(TimeStampedModel):

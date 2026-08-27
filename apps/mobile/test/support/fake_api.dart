@@ -41,6 +41,37 @@ class FakeHttpClient extends http.BaseClient {
     });
     on('GET', '/driver/requests/', body: requests);
     on('GET', '/driver/rides/active/', body: activeRides);
+    // The dashboard also reads the verification profile — that is what decides
+    // whether the availability switch can move at all.
+    on('GET', '/driver/profile/',
+        body: driverProfileJson(
+          verificationState: verified ? 'VERIFIED' : 'PENDING',
+          isOnline: online,
+          hasSubmittedDocuments: true,
+        ));
+  }
+
+  /// Convenience: the driver's own verification profile.
+  void stubDriverProfile({
+    String verificationState = 'PENDING',
+    bool hasSubmittedDocuments = false,
+    bool isOnline = false,
+    String rejectionReason = '',
+    Map<String, dynamic>? vehicle,
+  }) {
+    on('GET', '/driver/profile/',
+        body: driverProfileJson(
+          verificationState: verificationState,
+          hasSubmittedDocuments: hasSubmittedDocuments,
+          isOnline: isOnline,
+          rejectionReason: rejectionReason,
+          vehicle: vehicle,
+        ));
+  }
+
+  /// Convenience: the reporter's complaint list.
+  void stubComplaints(List<Map<String, dynamic>> items) {
+    on('GET', '/complaints/', body: items);
   }
 
   /// Register a tracking response for a ride.
@@ -106,6 +137,7 @@ class FakeHttpClient extends http.BaseClient {
       on('GET', '/rides/active/', body: activeRide);
     }
     on('GET', '/rides/', body: history);
+    on('GET', '/complaints/', body: const <Map<String, dynamic>>[]);
   }
 
   bool wasCalled(String method, String path) =>
@@ -428,3 +460,139 @@ const planQuoteJson = {
   'currency': 'INR',
   'pricing_model': 'FIXED',
 };
+
+
+/// A driver verification profile, shaped like the backend's serializer.
+Map<String, dynamic> driverProfileJson({
+  String id = 'dddddddd-0000-0000-0000-000000000001',
+  String fullName = 'David Kumar',
+  String phone = '+919000000202',
+  String licenceNumber = 'RJ14-2026-0101',
+  String identityNumber = 'AADHAAR-XXXX-0101',
+  String verificationState = 'PENDING',
+  bool hasSubmittedDocuments = false,
+  bool isOnline = false,
+  String rejectionReason = '',
+  Map<String, dynamic>? vehicle,
+}) {
+  const labels = {
+    'PENDING': 'Pending review',
+    'VERIFIED': 'Verified',
+    'REJECTED': 'Rejected',
+  };
+  final verified = verificationState == 'VERIFIED';
+
+  /// One reviewable document, matching the backend's honesty about scans:
+  /// a declared reference with no file attached says exactly that.
+  Map<String, dynamic> document(String kind, String label, String reference) => {
+        'kind': kind,
+        'label': label,
+        'reference': reference,
+        'has_reference': reference.isNotEmpty,
+        'has_file': false,
+        'file_url': null,
+      };
+
+  return {
+    'id': id,
+    'full_name': fullName,
+    'phone': phone,
+    'licence_number': licenceNumber,
+    'identity_number': identityNumber,
+    'verification_state': verificationState,
+    'verification_state_label': labels[verificationState] ?? verificationState,
+    'is_verified': verified,
+    'is_online': isOnline,
+    'can_accept_rides': verified && isOnline,
+    'has_submitted_documents': hasSubmittedDocuments,
+    'allowed_verification_transitions':
+        verified ? const <String>[] : const ['VERIFIED', 'REJECTED'],
+    'documents': [
+      document('LICENCE', 'Driving licence', licenceNumber),
+      document('IDENTITY', 'Government ID', identityNumber),
+      document(
+        'VEHICLE_RC',
+        'Vehicle registration (RC)',
+        vehicle == null ? '' : vehicle['registration_number'] as String,
+      ),
+    ],
+    'vehicle': vehicle,
+    'rejection_reason': rejectionReason,
+    'documents_submitted_at':
+        hasSubmittedDocuments ? '2026-08-26T09:00:00Z' : null,
+    'verified_at': verified ? '2026-08-26T10:00:00Z' : null,
+    'verified_by_name': verified ? 'Asha Menon' : null,
+    'average_rating': null,
+    'created_at': '2026-08-20T08:00:00Z',
+  };
+}
+
+/// A registered vehicle, as the driver's own verification screen reads it.
+///
+/// Named apart from the const `vehicleJson` above, which is the smaller block a
+/// *ride* carries — this one is the full fleet record with its RC state.
+Map<String, dynamic> registeredVehicleJson({
+  String registrationNumber = 'RJ14-CA-2026',
+  String make = 'Maruti Suzuki',
+  String model = 'Dzire',
+  String colour = 'White',
+  int seatCapacity = 4,
+  String verificationState = 'PENDING',
+}) =>
+    {
+      'id': 'vvvvvvvv-0000-0000-0000-000000000001',
+      'registration_number': registrationNumber,
+      'make': make,
+      'model': model,
+      'colour': colour,
+      'seat_capacity': seatCapacity,
+      'verification_state': verificationState,
+      'verification_state_label':
+          verificationState == 'VERIFIED' ? 'Verified' : 'Pending review',
+      'is_verified': verificationState == 'VERIFIED',
+      'has_registration_document': false,
+      'is_active': true,
+      'created_at': '2026-08-20T08:00:00Z',
+    };
+
+/// A complaint, shaped like the backend's serializer.
+Map<String, dynamic> complaintJson({
+  String id = 'cccccccc-0000-0000-0000-000000000001',
+  String subject = 'Driver took a long detour',
+  String description = 'We went the long way round.',
+  String state = 'OPEN',
+  String? rideId,
+  String? rideSummary,
+  String adminResponse = '',
+  String? handledByName,
+}) {
+  const labels = {
+    'OPEN': 'Open',
+    'IN_REVIEW': 'In review',
+    'RESOLVED': 'Resolved',
+    'DISMISSED': 'Dismissed',
+  };
+  final open = state == 'OPEN' || state == 'IN_REVIEW';
+  return {
+    'id': id,
+    'reference': id.split('-').first.toUpperCase(),
+    'subject': subject,
+    'description': description,
+    'state': state,
+    'state_label': labels[state] ?? state,
+    'is_open': open,
+    'allowed_transitions':
+        open ? const ['IN_REVIEW', 'RESOLVED', 'DISMISSED'] : const <String>[],
+    'raised_by_name': 'Sarah Sharma',
+    'raised_by_phone': '+919000000101',
+    'raised_by_role': 'STUDENT',
+    'ride_id': rideId,
+    'ride_summary': rideSummary,
+    'ride_state': rideId == null ? null : 'COMPLETED',
+    'admin_response': adminResponse,
+    'handled_by_name': handledByName,
+    'resolved_at': open ? null : '2026-08-27T10:00:00Z',
+    'created_at': '2026-08-26T12:00:00Z',
+    'updated_at': '2026-08-26T12:00:00Z',
+  };
+}

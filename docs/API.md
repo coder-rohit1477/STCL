@@ -62,6 +62,9 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 | POST | `/driver/rides/<id>/location/` | Report a real device location |
 | POST | `/driver/rides/<id>/location/simulate/` | Advance the simulated feed |
 | POST | `/rides/<id>/cancel/` | Cancel a ride assigned to me |
+| GET | `/driver/profile/` | My verification status and which documents are on file |
+| POST | `/driver/documents/` | Submit documents for admin review (JSON or multipart) |
+| GET/POST | `/driver/vehicle/` | List / register my vehicle (RC reviewed with me) |
 
 ## Guardian (read-only)
 
@@ -79,11 +82,45 @@ A guardian has **no** mutating endpoint. Every ride-changing path requires
 
 ## Admin
 
+Every path below requires an **ADMIN** token, except `/admin/login/`, which is how
+one is obtained. A student, driver or guardian token gets 403 on all of them.
+
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/admin/login/` | Sign in to the panel (phone + password) → JWT pair + user |
+| GET | `/admin/dashboard/` | Live counts: users, rides, revenue, alerts, complaints |
+| GET | `/admin/drivers/` | Driver register (`?verification=`, `?online=`, `?awaiting_review=true`) |
+| GET | `/admin/drivers/<id>/` | One driver, with the three reviewable documents |
+| POST | `/admin/drivers/<id>/approve/` | `PENDING → VERIFIED` (also verifies the active RC) |
+| POST | `/admin/drivers/<id>/reject/` | `PENDING → REJECTED` — `reason` required |
+| GET | `/admin/students/` | Student register (`?verification=`, `?search=`) |
+| GET | `/admin/rides/` | Ride register (`?state=`, `?search=`) |
+| GET | `/admin/rides/<id>/` | One ride: both parties, vehicle, map, ETA |
+| GET | `/admin/complaints/` | Complaint queue (`?state=`, `?state=OPEN_ONLY`) |
+| POST | `/admin/complaints/<id>/state/` | Move a complaint on, with a response |
+| GET | `/admin/payments/` | Payment ledger — **read-only** (`?state=`) |
 | GET | `/admin/sos/` | Open emergency alerts (the monitoring queue) |
+| GET | `/sos/` | Every alert ever raised (an admin's scope is the platform) |
 | POST | `/sos/<id>/acknowledge/` | `TRIGGERED → ACKNOWLEDGED` |
 | POST | `/sos/<id>/resolve/` | Close any alert |
+
+**What an admin cannot do.** There is no endpoint that moves a ride
+(`POST /admin/rides/<id>/` → 405), none that writes a payment
+(`POST /admin/payments/` → 405), and none that edits a student or driver record.
+The panel is a monitoring and approval surface.
+
+`/admin/login/` is a wrapper around the shared token endpoint, not a second auth
+system: tokens are minted the same way, so `/auth/token/refresh/` works on them.
+What it adds is a role gate **at issue time** — a non-admin never receives a token
+at all, so the check cannot be bypassed by calling the API directly.
+
+## Complaints (every role)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/complaints/` | Complaints I can see (an admin sees them all) |
+| POST | `/complaints/` | File a complaint, optionally about a ride I was party to |
+| GET | `/complaints/<id>/` | One complaint, including the admin's response |
 
 ## Notifications (every role)
 
@@ -226,6 +263,19 @@ An unverified driver going online gets `403` — verification is an admin action
 | Non-terminal state no longer `REQUESTED` | `400` |
 | Reading a ride you are not party to | `404` |
 | Illegal state transition | `409` |
+| Non-admin signs in at `/admin/login/` | `403`, and **no token is issued** |
+| Non-admin token on any `/admin/…` path | `403` |
+| Driver sends `verification_state` when submitting documents | ignored — stays `PENDING` |
+| Driver approves themselves | `403` |
+| Approving a driver twice | `400` |
+| Approving a driver who submitted nothing | `400` |
+| Rejecting without a reason | `400` |
+| Verified driver resubmits documents | `400` — `VERIFIED` is terminal |
+| Student reads or moves the admin complaint queue | `403` |
+| Closing a complaint with no response | `400` |
+| Reopening a resolved complaint | `400` |
+| Complaint about a ride you were not party to | `404` |
+| Admin tries to move a ride or write a payment | `405` |
 
 A caller who is not party to a ride gets **404, not 403** — they should not be
 able to confirm the ride exists.
@@ -554,3 +604,125 @@ Expiry is lazy: a plan past `period_end` is moved to EXPIRED on the next read,
 so no scheduler is required. **Billing is not automatic** — one test payment
 activates one month. There is no recurring mandate, no auto-renewal, and nothing
 in this prototype charges anyone a second time.
+
+## Driver verification
+
+```
+PENDING ──► VERIFIED
+   └─────► REJECTED ──► PENDING     (the driver fixes it and resubmits)
+```
+
+The SRS rule — *an administrator must approve a driver's documents before that
+driver can access the platform* — is enforced by `DriverProfile.can_accept_rides`
+(verified **and** online), which `IsVerifiedDriver` and
+`rides.services.assert_driver_can_accept` already checked since Phase 1. Phase 5
+adds the two ends: submission and approval.
+
+`POST /driver/documents/` accepts JSON (reference numbers) or
+`multipart/form-data` (with scans). Either way it lands the driver in **PENDING**
+and sets `is_online = False`: a submission nobody has reviewed must not leave a
+driver in the dispatch pool. There is no field on the serializer that could set a
+verification state, so a driver cannot verify themselves — the request may send
+one and it is dropped.
+
+Each document in the response carries both flags:
+
+```json
+{
+  "kind": "LICENCE",
+  "label": "Driving licence",
+  "reference": "RJ14-2026-0606",
+  "has_reference": true,
+  "has_file": false,
+  "file_url": null
+}
+```
+
+`has_file: false` is honest, not a placeholder: the number was declared and no
+scan was attached. Both the admin panel and the driver's own screen say exactly
+that rather than showing an empty frame.
+
+`?awaiting_review=true` is the queue an admin works: PENDING **and**
+`documents_submitted_at` set. A driver who registered and handed in nothing is
+waiting on themselves and is not in it — they are still listed under all drivers,
+marked "Not submitted".
+
+Approving verifies the driver's **active vehicle** in the same move: the admin
+reviewed the licence, the ID and the RC together, so approving the driver while
+leaving the RC pending would record a review that did not happen. Approving does
+**not** put the driver online — that stays their decision.
+
+`VERIFIED` is terminal in this phase, so a verified driver cannot swap the licence
+an admin approved.
+
+## Admin ride monitoring
+
+`GET /admin/rides/?state=` takes any ride state, plus one convenience value:
+
+| `state=` | Means |
+|---|---|
+| `ACTIVE` | `ACCEPTED`, `DRIVER_ARRIVING` and `IN_PROGRESS` at once |
+| `REQUESTED` | booked, nobody driving yet — deliberately **not** "active" |
+| any contract state | that state alone |
+| omitted | everything |
+
+`ACTIVE` is a query-string filter, never a value in the database. The shared
+contract still has exactly six ride states.
+
+`GET /admin/rides/<id>/` adds the map, the ETA and the remaining distance, built
+by `rides.maps` and `rides.tracking` — the **same** functions the student and
+guardian screens use, over the same persisted pings. The admin view therefore
+cannot disagree with the student view about where a driver is, and `eta_basis` is
+`ESTIMATE_FIXED_SPEED` here too: not traffic-aware.
+
+## Complaints
+
+```
+OPEN ──► IN_REVIEW ──► RESOLVED
+   │           └─────► DISMISSED
+   └──► RESOLVED / DISMISSED
+```
+
+Any authenticated role can file one. A ride may be attached, but only one the
+caller was party to — anyone else gets **404**, so a complaint cannot be used to
+probe for ride ids. Every complaint starts `OPEN`; `state` is not an input.
+
+Only an admin moves one on. Closing it (`RESOLVED` or `DISMISSED`) **requires** a
+`response`, because "Resolved" with no explanation tells the student nothing;
+`IN_REVIEW` does not, being an acknowledgement rather than an answer. The response
+appears on the reporter's own copy of the complaint. Nothing reopens a resolved
+complaint in this phase.
+
+**A complaint never moves the ride it is about.** `engagement/complaints.py` never
+writes `ride.state`, and a test asserts the ride row — `updated_at` included — is
+unchanged across a complaint's whole lifecycle.
+
+## Admin dashboard
+
+`GET /admin/dashboard/` returns live aggregates, zero-filled per contract state so
+that "pending: 0" reads as good news rather than as missing data:
+
+```json
+{
+  "students": {"total": 24, "verified": 22, "pending": 2, "rejected": 0},
+  "drivers":  {"total": 8, "verified": 6, "pending": 2, "rejected": 0,
+               "online": 3, "awaiting_review": 2},
+  "rides":    {"total": 38, "requested": 1, "active": 4,
+               "completed": 31, "cancelled": 2, "by_state": {…}},
+  "revenue":  {"currency": "INR", "collected": "8450.00", "refunded": "0.00",
+               "from_rides": "8450.00", "from_subscriptions": "0.00",
+               "payments_paid": 12, "payments_pending": 1, "payments_failed": 0,
+               "active_subscriptions": 1, "is_sandbox": true},
+  "sos":      {"total": 5, "open": 1, "triggered": 1,
+               "acknowledged": 0, "resolved": 4},
+  "complaints": {"OPEN": 2, "IN_REVIEW": 1, "RESOLVED": 4, "DISMISSED": 0},
+  "generated_at": "2026-08-27T18:20:00Z"
+}
+```
+
+Amounts are decimal **strings**, not JSON numbers — a `DictField` would hand
+`259.08` over as `259.07999999999998`.
+
+Only `PAID` payments count as revenue: `PENDING` is not revenue, and `REFUNDED` is
+reported separately rather than netted away. `is_sandbox` is on the payload so the
+panel can state that **no real money has moved** instead of implying a balance.

@@ -155,9 +155,53 @@ MAP_MODE_CHOICES = choices("mapModes")
 MAP_MODE_GOOGLE_STATIC = "GOOGLE_STATIC"
 MAP_MODE_CANVAS = "CANVAS"
 
-# --- Other enum groups -----------------------------------------------------
+# --- Document verification -------------------------------------------------
+# Driver documents are reviewed by an admin. This machine is independent of the
+# ride machine: verifying or rejecting a driver never moves a ride.
 VERIFICATION_STATE_CHOICES = choices("verificationStates")
+VERIFICATION_PENDING = "PENDING"
+VERIFICATION_VERIFIED = "VERIFIED"
+VERIFICATION_REJECTED = "REJECTED"
+
+VERIFICATION_TRANSITIONS: dict[str, list[str]] = contract()["verificationTransitions"]
+TERMINAL_VERIFICATION_STATES: list[str] = [
+    state for state, targets in VERIFICATION_TRANSITIONS.items() if not targets
+]
+
+
+def can_transition_verification(current: str, target: str) -> bool:
+    return target in VERIFICATION_TRANSITIONS.get(current, [])
+
+
+def allowed_verification_transitions(current: str) -> list[str]:
+    return list(VERIFICATION_TRANSITIONS.get(current, []))
+
+
+# --- Complaints ------------------------------------------------------------
+# Also independent of the ride machine: resolving a complaint never moves the
+# ride it is about.
 COMPLAINT_STATE_CHOICES = choices("complaintStates")
+COMPLAINT_OPEN = "OPEN"
+COMPLAINT_IN_REVIEW = "IN_REVIEW"
+COMPLAINT_RESOLVED = "RESOLVED"
+COMPLAINT_DISMISSED = "DISMISSED"
+
+COMPLAINT_TRANSITIONS: dict[str, list[str]] = contract()["complaintTransitions"]
+TERMINAL_COMPLAINT_STATES: list[str] = [
+    state for state, targets in COMPLAINT_TRANSITIONS.items() if not targets
+]
+#: A complaint still needing attention — what the admin queue shows.
+OPEN_COMPLAINT_STATES: list[str] = [
+    state for state in COMPLAINT_TRANSITIONS if state not in TERMINAL_COMPLAINT_STATES
+]
+
+
+def can_transition_complaint(current: str, target: str) -> bool:
+    return target in COMPLAINT_TRANSITIONS.get(current, [])
+
+
+def allowed_complaint_transitions(current: str) -> list[str]:
+    return list(COMPLAINT_TRANSITIONS.get(current, []))
 
 
 def can_transition(current: str, target: str) -> bool:

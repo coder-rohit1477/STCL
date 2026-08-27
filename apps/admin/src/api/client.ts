@@ -1,12 +1,16 @@
-/** Minimal typed fetch wrapper for the STCL backend.
+/** Typed fetch wrapper for the STCL backend.
  *
- * Phase 0 keeps this deliberately small: a base URL, JWT header injection and
- * consistent error shaping. Feature-specific calls arrive in later phases.
+ * Holds the base URL, the stored session, JWT header injection and consistent
+ * error shaping. One thing it deliberately does *not* hold: any notion of what
+ * an admin is allowed to do. Authorisation is the backend's job — this file only
+ * carries the token the backend issued.
  */
 
 import { config } from "../config";
 
 const ACCESS_TOKEN_KEY = "stcl.admin.accessToken";
+const REFRESH_TOKEN_KEY = "stcl.admin.refreshToken";
+const USER_KEY = "stcl.admin.user";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -18,43 +22,181 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+
+  /** The backend's own wording where there is some, else a line per status. */
+  get userMessage(): string {
+    const fromBody = messageFromBody(this.body);
+    if (fromBody) return fromBody;
+
+    if (this.status === 401) return "Your session has expired. Please sign in again.";
+    if (this.status === 403) return "You are not allowed to do that.";
+    if (this.status === 404) return "That was not found.";
+    if (this.status === 409) return "That is no longer possible — refresh and try again.";
+    if (this.status >= 500) return "The STCL server had a problem. Please try again.";
+    return "Something went wrong. Please try again.";
+  }
 }
 
-export function getAccessToken(): string | null {
+/** Pull a readable message out of a DRF error body, whatever shape it took. */
+function messageFromBody(body: unknown): string | null {
+  if (typeof body === "string" && body.trim()) return body;
+  if (Array.isArray(body) && body.length > 0) return messageFromBody(body[0]);
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    for (const key of ["detail", "non_field_errors"]) {
+      const found = messageFromBody(record[key]);
+      if (found) return found;
+    }
+    for (const value of Object.values(record)) {
+      const found = messageFromBody(value);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** Thrown when the backend could not be reached at all. */
+export class NetworkError extends Error {
+  constructor(cause?: unknown) {
+    super("Could not reach the STCL backend.");
+    this.name = "NetworkError";
+    this.cause = cause;
+  }
+}
+
+// --- Stored session ---------------------------------------------------------
+//
+// localStorage rather than a cookie: the panel and the API are separate origins
+// in development, and a bearer token is what the backend already accepts.
+// A private-mode browser denies storage, so every accessor is guarded and the
+// session simply does not persist across a reload.
+
+function read(key: string): string | null {
   try {
-    return localStorage.getItem(ACCESS_TOKEN_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export function setAccessToken(token: string | null): void {
+function write(key: string, value: string | null): void {
   try {
-    if (token === null) localStorage.removeItem(ACCESS_TOKEN_KEY);
-    else localStorage.setItem(ACCESS_TOKEN_KEY, token);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
-    // Private-mode browsers deny storage access; the session just won't persist.
+    // Nothing to do — the session lives for this page only.
   }
 }
 
-export async function apiRequest<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+export interface AdminUser {
+  public_id: string;
+  phone: string;
+  email: string;
+  full_name: string;
+  role: string;
+  is_phone_verified: boolean;
+  created_at: string;
+}
+
+export const getAccessToken = () => read(ACCESS_TOKEN_KEY);
+export const setAccessToken = (token: string | null) => write(ACCESS_TOKEN_KEY, token);
+
+export function getStoredUser(): AdminUser | null {
+  const raw = read(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AdminUser;
+  } catch {
+    return null;
+  }
+}
+
+export function storeSession(session: {
+  access: string;
+  refresh: string;
+  user: AdminUser;
+}): void {
+  write(ACCESS_TOKEN_KEY, session.access);
+  write(REFRESH_TOKEN_KEY, session.refresh);
+  write(USER_KEY, JSON.stringify(session.user));
+}
+
+export function clearSession(): void {
+  write(ACCESS_TOKEN_KEY, null);
+  write(REFRESH_TOKEN_KEY, null);
+  write(USER_KEY, null);
+}
+
+// --- Requests ---------------------------------------------------------------
+
+/** Called when a request fails 401 and no refresh could save it. */
+let onSessionExpired: (() => void) | null = null;
+
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+  onSessionExpired = handler;
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   const token = getAccessToken();
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(`${config.apiBaseUrl}${path}`, {
-    ...init,
-    headers,
-  });
+  try {
+    return await fetch(`${config.apiBaseUrl}${path}`, { ...init, headers });
+  } catch (cause) {
+    throw new NetworkError(cause);
+  }
+}
+
+/** Swap the stored refresh token for a fresh access token. True if it worked. */
+async function refreshAccessToken(): Promise<boolean> {
+  const refresh = read(REFRESH_TOKEN_KEY);
+  if (!refresh) return false;
+
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiBaseUrl}/auth/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh }),
+    });
+  } catch {
+    return false;
+  }
+  if (!response.ok) return false;
+
+  const body = (await response.json()) as { access?: string };
+  if (!body.access) return false;
+  write(ACCESS_TOKEN_KEY, body.access);
+  return true;
+}
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response = await send(path, init);
+
+  // A JWT expires quietly. Try the refresh token once before giving up, so a
+  // panel left open over a long demo does not bounce the admin to sign-in.
+  if (response.status === 401 && (await refreshAccessToken())) {
+    response = await send(path, init);
+  }
 
   const text = await response.text();
-  const body: unknown = text ? JSON.parse(text) : null;
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // A non-JSON body (an HTML error page) is never shown to the user.
+      body = null;
+    }
+  }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearSession();
+      onSessionExpired?.();
+    }
     throw new ApiError(
       response.status,
       `${init.method ?? "GET"} ${path} failed with ${response.status}`,
@@ -63,6 +205,14 @@ export async function apiRequest<T>(
   }
   return body as T;
 }
+
+export const apiGet = <T>(path: string) => apiRequest<T>(path);
+
+export const apiPost = <T>(path: string, payload?: unknown) =>
+  apiRequest<T>(path, {
+    method: "POST",
+    body: JSON.stringify(payload ?? {}),
+  });
 
 // --- Foundation endpoints ---------------------------------------------------
 

@@ -8,6 +8,8 @@ import '../../shared/trip_route.dart';
 import '../auth/session.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import '../verification/driver_documents_screen.dart';
+import '../verification/verification_controller.dart';
 import 'driver_active_ride_screen.dart';
 import 'ride_request_details_screen.dart';
 import 'ride_requests_screen.dart';
@@ -29,11 +31,19 @@ class _DriverHomeState extends State<DriverHome> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<DriverRidesController>().refresh();
+      // Verification is what gates every other control on this screen, so it is
+      // loaded with the rest rather than only when the driver goes looking.
+      context.read<VerificationController>().refresh();
     });
   }
 
-  Future<void> _refresh() => context.read<DriverRidesController>().refresh();
+  Future<void> _refresh() async {
+    await context.read<DriverRidesController>().refresh();
+    if (!mounted) return;
+    await context.read<VerificationController>().refresh();
+  }
 
   void _open(Widget screen) {
     Navigator.of(context)
@@ -46,8 +56,10 @@ class _DriverHomeState extends State<DriverHome> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<DriverRidesController>();
+    final verification = context.watch<VerificationController>();
     final name = context.watch<Session>().fullName ?? 'Driver';
     final availability = controller.availability;
+    final profile = verification.profile;
 
     return RefreshIndicator(
       onRefresh: _refresh,
@@ -68,6 +80,15 @@ class _DriverHomeState extends State<DriverHome> {
 
           if (controller.error != null) ...[
             ErrorPanel(message: controller.error!, onRetry: _refresh),
+            const SizedBox(height: 16),
+          ],
+
+          // Verification comes before availability: until an administrator has
+          // approved these documents, the switch below cannot be turned on.
+          if (profile != null && !profile.isVerified) ...[
+            _VerificationCard(
+              onOpen: () => _open(const DriverDocumentsScreen()),
+            ),
             const SizedBox(height: 16),
           ],
 
@@ -133,6 +154,23 @@ class _DriverHomeState extends State<DriverHome> {
               ),
 
           const SizedBox(height: 20),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              key: const Key('open-documents-tile'),
+              leading: const Icon(Icons.badge_outlined),
+              title: const Text('Documents and vehicle'),
+              subtitle: Text(
+                profile == null
+                    ? 'Licence, ID and vehicle registration'
+                    : profile.verificationStateLabel,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(const DriverDocumentsScreen()),
+            ),
+          ),
+
+          const SizedBox(height: 20),
           Text(
             'A ride map appears once you accept. Turn-by-turn navigation is '
             'not part of this prototype phase.',
@@ -140,6 +178,71 @@ class _DriverHomeState extends State<DriverHome> {
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.outline,
                 ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Why the driver cannot work yet, and what to do about it.
+///
+/// Shown only while unverified. It states who decides — an administrator — so a
+/// driver is never left guessing why the switch below will not move.
+class _VerificationCard extends StatelessWidget {
+  const _VerificationCard({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = context.watch<VerificationController>().profile;
+    if (profile == null) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rejected = profile.isRejected;
+
+    return Container(
+      key: const Key('verification-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: rejected ? scheme.errorContainer : scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                rejected ? Icons.error_outline : Icons.pending_outlined,
+                size: 18,
+                color: rejected
+                    ? scheme.onErrorContainer
+                    : scheme.onTertiaryContainer,
+              ),
+              const SizedBox(width: 8),
+              VerificationChip(
+                state: profile.verificationState,
+                label: profile.verificationStateLabel,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(profile.statusSummary, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonal(
+              key: const Key('open-verification-button'),
+              onPressed: onOpen,
+              child: Text(
+                profile.needsSubmission
+                    ? 'Submit documents'
+                    : 'View my documents',
+              ),
+            ),
           ),
         ],
       ),

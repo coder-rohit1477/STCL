@@ -6,6 +6,8 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../auth/session.dart';
+import '../complaints/complaints_controller.dart';
+import '../complaints/complaints_screen.dart';
 import '../payments/payment_history_screen.dart';
 import '../payments/payments_controller.dart';
 import '../payments/subscription_screen.dart';
@@ -37,6 +39,7 @@ class _StudentHomeState extends State<StudentHome> {
       // The plan tile needs to know whether one is already running.
       context.read<SubscriptionsController>().refresh();
       context.read<PaymentsController>().refreshHistory();
+      context.read<ComplaintsController>().refresh();
     });
   }
 
@@ -46,6 +49,8 @@ class _StudentHomeState extends State<StudentHome> {
     await context.read<SubscriptionsController>().refresh();
     if (!mounted) return;
     await context.read<PaymentsController>().refreshHistory();
+    if (!mounted) return;
+    await context.read<ComplaintsController>().refresh();
   }
 
   void _open(Widget screen) {
@@ -61,6 +66,7 @@ class _StudentHomeState extends State<StudentHome> {
     final controller = context.watch<StudentRidesController>();
     final plans = context.watch<SubscriptionsController>();
     final payments = context.watch<PaymentsController>();
+    final complaints = context.watch<ComplaintsController>();
     final name = context.watch<Session>().fullName ?? 'there';
     final active = controller.activeRide;
     final plan = plans.active;
@@ -159,6 +165,20 @@ class _StudentHomeState extends State<StudentHome> {
                 '${controller.history.length == 1 ? 'ride' : 'rides'} so far',
             wide: true,
             onTap: () => _open(const RideHistoryScreen()),
+          ),
+          const SizedBox(height: 12),
+          _ActionTile(
+            key: const Key('complaints-action'),
+            icon: Icons.support_agent_outlined,
+            title: 'Report a problem',
+            subtitle: complaints.items.isEmpty
+                ? 'Tell an administrator if something went wrong'
+                : complaints.hasOpen
+                    ? '${complaints.open.length} open · '
+                        '${complaints.closed.length} answered'
+                    : '${complaints.items.length} answered',
+            wide: true,
+            onTap: () => _open(const ComplaintsScreen()),
           ),
 
           const SizedBox(height: 28),

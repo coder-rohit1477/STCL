@@ -6,6 +6,7 @@ import '../../shared/feedback.dart';
 import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
+import '../complaints/complaints_screen.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import '../maps/ride_map_view.dart';
@@ -257,6 +258,12 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
         const SizedBox(height: 12),
         _PayCard(ride: ride),
       ],
+      // Reporting a problem is offered once the ride is over: it is a complaint
+      // about what happened, and filing one never changes the ride's state.
+      if (ride.isTerminal) ...[
+        const SizedBox(height: 12),
+        _ReportProblemTile(ride: ride),
+      ],
       const SizedBox(height: 20),
       Text(
         'Driver positions come from the ride feed, not from a live GPS device. '
@@ -267,6 +274,35 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
         ),
       ),
     ];
+  }
+}
+
+/// Opens the complaint form with this ride already attached.
+class _ReportProblemTile extends StatelessWidget {
+  const _ReportProblemTile({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        key: const Key('report-problem-tile'),
+        leading: const Icon(Icons.support_agent_outlined),
+        title: const Text('Report a problem with this ride'),
+        subtitle: const Text('An administrator will review it'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ComplaintsScreen(
+              rideId: ride.id,
+              rideSummary: '${ride.pickupAddress} → ${ride.dropoffAddress}',
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

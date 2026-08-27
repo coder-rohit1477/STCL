@@ -30,6 +30,9 @@ DEMO_STUDENT_PHONE = "+919000000101"
 DEMO_DRIVER_PHONE = "+919000000202"
 DEMO_ADMIN_PHONE = "+919000000303"
 DEMO_GUARDIAN_PHONE = "+919000000404"
+#: A second driver, left PENDING with documents submitted, so the admin panel's
+#: verification queue has something real to approve during a demo.
+DEMO_PENDING_DRIVER_PHONE = "+919000000606"
 
 
 class Command(BaseCommand):
@@ -54,6 +57,7 @@ class Command(BaseCommand):
 
         student_user, student_profile = self._student(password)
         driver_user, driver_profile = self._driver(password, verified_by=None)
+        pending_driver_user, pending_driver_profile = self._pending_driver(password)
         admin_user = self._admin(password)
         guardian_user, guardian_link = self._guardian(password, student_profile)
         self._emergency_contact(student_user)
@@ -64,7 +68,9 @@ class Command(BaseCommand):
             driver_profile.save(update_fields=["verified_by", "updated_at"])
 
         vehicle = self._vehicle(driver_profile)
+        self._pending_vehicle(pending_driver_profile)
         geofence = self._geofence()
+        complaints = self._complaints(student_user, student_profile)
 
         if options["reset_rides"]:
             deleted, _ = Ride.objects.filter(student=student_profile).delete()
@@ -75,11 +81,14 @@ class Command(BaseCommand):
             student_user=student_user,
             driver_user=driver_user,
             driver_profile=driver_profile,
+            pending_driver_user=pending_driver_user,
+            pending_driver_profile=pending_driver_profile,
             admin_user=admin_user,
             guardian_user=guardian_user,
             guardian_link=guardian_link,
             vehicle=vehicle,
             geofence=geofence,
+            complaints=complaints,
         )
 
     # ---------------------------------------------------------------- helpers
@@ -147,6 +156,94 @@ class Command(BaseCommand):
         if changed:
             profile.save(update_fields=[*changed, "updated_at"])
         return user, profile
+
+    def _pending_driver(self, password: str):
+        """A driver waiting on the admin: PENDING, with documents handed in.
+
+        This is what makes the driver-verification demo work without having to
+        register a driver by hand first — the queue is never empty on a fresh
+        database.
+        """
+        from accounts import verification
+
+        user, _ = self._upsert_user(
+            DEMO_PENDING_DRIVER_PHONE,
+            full_name="Rahul Verma",
+            role=domain.ROLE_DRIVER,
+            password=password,
+        )
+        profile, created = DriverProfile.objects.get_or_create(
+            user=user,
+            defaults={"licence_number": "RJ14-2026-0606"},
+        )
+        # Only (re)submit while the driver is still reviewable, so re-running the
+        # seeder never undoes an approval a demo just performed.
+        if profile.verification_state != "VERIFIED" and (
+            created or not profile.has_submitted_documents
+        ):
+            verification.submit_documents(
+                driver=profile,
+                licence_number="RJ14-2026-0606",
+                identity_number="AADHAAR-XXXX-0606",
+            )
+            profile.refresh_from_db()
+        return user, profile
+
+    def _pending_vehicle(self, driver: DriverProfile) -> Vehicle:
+        """The pending driver's RC — the third document the admin reviews."""
+        vehicle, _ = Vehicle.objects.get_or_create(
+            registration_number="RJ14-CB-0606",
+            defaults={
+                "driver": driver,
+                "make": "Tata",
+                "model": "Tigor",
+                "colour": "Blue",
+                "seat_capacity": 4,
+                "verification_state": "PENDING",
+                "is_active": True,
+            },
+        )
+        return vehicle
+
+    def _complaints(self, student_user: User, student: StudentProfile) -> int:
+        """Two complaints so the admin queue is not empty on a fresh database.
+
+        One OPEN and one already IN_REVIEW, so the demo can show both a complaint
+        arriving and one being worked. Attached to a real ride when the student
+        has one; a complaint does not need a ride, so this never invents one.
+        """
+        from engagement.models import Complaint
+
+        recent_ride = Ride.objects.filter(student=student).order_by("-created_at").first()
+
+        seeds = [
+            (
+                "Driver took a longer route",
+                "The trip went via Ajmer Road and took about ten minutes longer than usual.",
+                "OPEN",
+                recent_ride,
+            ),
+            (
+                "App showed the wrong pickup point",
+                "The map put my pickup one street over from where I was standing.",
+                "IN_REVIEW",
+                None,
+            ),
+        ]
+
+        created = 0
+        for subject, description, state, ride in seeds:
+            _, made = Complaint.objects.get_or_create(
+                raised_by=student_user,
+                subject=subject,
+                defaults={
+                    "description": description,
+                    "state": state,
+                    "ride": ride,
+                },
+            )
+            created += int(made)
+        return Complaint.objects.filter(raised_by=student_user).count()
 
     def _admin(self, password: str):
         user, _ = self._upsert_user(
@@ -241,15 +338,25 @@ class Command(BaseCommand):
             + ("ONLINE" if ctx["driver_profile"].is_online else "OFFLINE")
             + ")"
         )
+        out.write(
+            "  Driver   "
+            + ctx["pending_driver_user"].phone
+            + f"  (Rahul Verma — {ctx['pending_driver_profile'].verification_state}, "
+            + "awaiting admin verification)"
+        )
         out.write("  Admin    " + ctx["admin_user"].phone + "  (Asha Menon)")
         out.write(
             "  Guardian "
             + ctx["guardian_user"].phone
             + f"  (Meera Sharma — {ctx['guardian_link'].relationship}, authorised)"
         )
-        out.write(f"\n  Password for all three: {ctx['password']}")
-        out.write(f"  Vehicle:  {ctx['vehicle'].registration_number}")
-        out.write(f"  Geofence: {ctx['geofence'].name}")
+        out.write(f"\n  Password for all accounts: {ctx['password']}")
+        out.write(f"  Vehicle:    {ctx['vehicle'].registration_number}")
+        out.write(f"  Geofence:   {ctx['geofence'].name}")
+        out.write(f"  Complaints: {ctx['complaints']} in the admin queue")
+        out.write(
+            "\n  Admin panel: http://localhost:5173 — sign in with " + ctx["admin_user"].phone
+        )
         out.write(
             style.WARNING(
                 "\n  Development credentials only — never use these outside a local demo.\n"

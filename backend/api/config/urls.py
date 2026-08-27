@@ -1,5 +1,7 @@
 """Root URL configuration for the STCL backend."""
 
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -10,9 +12,15 @@ urlpatterns = [
     path("api/v1/auth/", include("accounts.urls")),
     path("api/v1/", include("rides.urls")),
     path("api/v1/", include("accounts.guardian_urls")),
+    path("api/v1/", include("accounts.driver_urls")),
+    path("api/v1/", include("fleet.urls")),
     path("api/v1/", include("safety.urls")),
     path("api/v1/", include("engagement.urls")),
     path("api/v1/", include("payments.urls")),
+    # The admin panel's own surface. Mounted after safety.urls, which already
+    # owns /admin/sos/ — Phase 3 clients depend on that path, so Phase 5 adds
+    # around it rather than moving it.
+    path("api/v1/", include("console.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",
@@ -20,3 +28,9 @@ urlpatterns = [
         name="swagger-ui",
     ),
 ]
+
+# Uploaded driver documents are served by Django in development only, so an
+# admin reviewing a licence can actually open it. A real deployment puts these
+# behind a storage backend with its own access control.
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

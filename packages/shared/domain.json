@@ -1,6 +1,6 @@
 {
   "$comment": "Canonical STCL domain contract. Single source of truth for enums shared by the Django backend, the Flutter app and the React admin panel. Edit here, then run: python3 scripts/gen_shared.py",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "roles": [
     { "value": "STUDENT", "label": "Student" },
     { "value": "DRIVER", "label": "Driver" },
@@ -33,6 +33,12 @@
     { "value": "VERIFIED", "label": "Verified" },
     { "value": "REJECTED", "label": "Rejected" }
   ],
+  "$comment_verification": "Document verification is worked by an admin. VERIFIED is terminal in this phase; a REJECTED driver returns to PENDING by resubmitting. Nothing here touches rideTransitions.",
+  "verificationTransitions": {
+    "PENDING": ["VERIFIED", "REJECTED"],
+    "VERIFIED": [],
+    "REJECTED": ["PENDING"]
+  },
   "paymentStates": [
     { "value": "PENDING", "label": "Pending" },
     { "value": "PAID", "label": "Paid" },
@@ -107,5 +113,12 @@
     { "value": "IN_REVIEW", "label": "In review" },
     { "value": "RESOLVED", "label": "Resolved" },
     { "value": "DISMISSED", "label": "Dismissed" }
-  ]
+  ],
+  "$comment_complaint": "A complaint has its own lifecycle, worked by an admin. Resolving one never moves the ride it is about: rideTransitions is untouched.",
+  "complaintTransitions": {
+    "OPEN": ["IN_REVIEW", "RESOLVED", "DISMISSED"],
+    "IN_REVIEW": ["RESOLVED", "DISMISSED"],
+    "RESOLVED": [],
+    "DISMISSED": []
+  }
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:stcl_mobile/features/auth/session.dart';
+import 'package:stcl_mobile/features/complaints/complaints_controller.dart';
+import 'package:stcl_mobile/features/complaints/complaints_repository.dart';
 import 'package:stcl_mobile/features/guardian/guardian_controller.dart';
 import 'package:stcl_mobile/features/guardian/guardian_repository.dart';
 import 'package:stcl_mobile/features/notifications/notifications_controller.dart';
@@ -12,6 +14,8 @@ import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
 import 'package:stcl_mobile/features/safety/safety_repository.dart';
 import 'package:stcl_mobile/features/safety/sos_controller.dart';
+import 'package:stcl_mobile/features/verification/verification_controller.dart';
+import 'package:stcl_mobile/features/verification/verification_repository.dart';
 import 'package:stcl_mobile/shared/theme.dart';
 
 import 'fake_api.dart';
@@ -27,6 +31,8 @@ typedef Controllers = ({
   GuardianController guardian,
   PaymentsController payments,
   SubscriptionsController subscriptions,
+  VerificationController verification,
+  ComplaintsController complaints,
 });
 
 /// Pump a single screen with the ride controllers wired to [fake].
@@ -52,6 +58,12 @@ Future<Controllers> pumpScreen(
   final paymentsRepository = PaymentsRepository(client);
   final paymentsController = PaymentsController(paymentsRepository);
   final subscriptionsController = SubscriptionsController(paymentsRepository);
+  final verificationController = VerificationController(
+    VerificationRepository(client),
+  );
+  final complaintsController = ComplaintsController(
+    ComplaintsRepository(client),
+  );
 
   // The tracking controller owns a periodic timer, and the test framework fails
   // a test that leaves one pending. Disposing it here cancels the timer no
@@ -72,6 +84,8 @@ Future<Controllers> pumpScreen(
         ChangeNotifierProvider.value(value: guardianController),
         ChangeNotifierProvider.value(value: paymentsController),
         ChangeNotifierProvider.value(value: subscriptionsController),
+        ChangeNotifierProvider.value(value: verificationController),
+        ChangeNotifierProvider.value(value: complaintsController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -89,6 +103,8 @@ Future<Controllers> pumpScreen(
     guardian: guardianController,
     payments: paymentsController,
     subscriptions: subscriptionsController,
+    verification: verificationController,
+    complaints: complaintsController,
   );
 }
 
@@ -102,4 +118,17 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
   await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// Give the test surface enough height for a long scrolling form.
+///
+/// The default 800x600 surface is shorter than the documents screen, and a
+/// `ListView` only builds what is on screen — so a field or button below the
+/// fold is not in the tree at all and cannot be tapped. Taller is simpler and
+/// more readable than scrolling to each control in turn.
+void useTallSurface(WidgetTester tester, {double height = 2400}) {
+  tester.view.physicalSize = Size(1000, height);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }

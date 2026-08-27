@@ -178,3 +178,147 @@ class GuardianStudentSerializer(serializers.ModelSerializer):
             "authorised_at",
         )
         read_only_fields = fields
+
+
+# ------------------------------------------- Phase 5: driver documents
+
+
+class DriverProfileSerializer(serializers.ModelSerializer):
+    """A driver's own view of their verification status.
+
+    This is the screen that answers "why can I not go online?" — so it carries
+    the rejection reason, which documents are on file, and the two booleans the
+    ride endpoints actually gate on.
+    """
+
+    id = serializers.UUIDField(source="public_id", read_only=True)
+    full_name = serializers.CharField(source="user.full_name", read_only=True)
+    phone = serializers.CharField(source="user.phone", read_only=True)
+    verification_state_label = serializers.SerializerMethodField()
+    is_verified = serializers.BooleanField(read_only=True)
+    can_accept_rides = serializers.BooleanField(read_only=True)
+    has_submitted_documents = serializers.BooleanField(read_only=True)
+    allowed_verification_transitions = serializers.ListField(
+        child=serializers.CharField(), read_only=True
+    )
+    documents = serializers.SerializerMethodField()
+    vehicle = serializers.SerializerMethodField()
+    verified_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DriverProfile
+        fields = (
+            "id",
+            "full_name",
+            "phone",
+            "licence_number",
+            "identity_number",
+            "verification_state",
+            "verification_state_label",
+            "is_verified",
+            "is_online",
+            "can_accept_rides",
+            "has_submitted_documents",
+            "allowed_verification_transitions",
+            "documents",
+            "vehicle",
+            "rejection_reason",
+            "documents_submitted_at",
+            "verified_at",
+            "verified_by_name",
+            "average_rating",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_verification_state_label(self, driver: DriverProfile) -> str:
+        return dict(domain.VERIFICATION_STATE_CHOICES).get(
+            driver.verification_state, driver.verification_state
+        )
+
+    def get_verified_by_name(self, driver: DriverProfile) -> str | None:
+        return driver.verified_by.full_name if driver.verified_by_id else None
+
+    def get_documents(self, driver: DriverProfile) -> list[dict]:
+        """The three documents an admin reviews, each with whether a file is on file.
+
+        `file_url` is null when nothing was uploaded. That is deliberate and
+        honest: the reference number was declared but no scan is attached, and
+        the admin panel says so rather than showing an empty frame.
+        """
+        vehicle = driver.vehicles.filter(is_active=True).first()
+        return [
+            _document(
+                "LICENCE",
+                "Driving licence",
+                reference=driver.licence_number,
+                file_field=driver.licence_document,
+                context=self.context,
+            ),
+            _document(
+                "IDENTITY",
+                "Government ID",
+                reference=driver.identity_number,
+                file_field=driver.identity_document,
+                context=self.context,
+            ),
+            _document(
+                "VEHICLE_RC",
+                "Vehicle registration (RC)",
+                reference=vehicle.registration_number if vehicle else "",
+                file_field=vehicle.registration_document if vehicle else None,
+                context=self.context,
+            ),
+        ]
+
+    def get_vehicle(self, driver: DriverProfile) -> dict | None:
+        vehicle = driver.vehicles.filter(is_active=True).first()
+        if vehicle is None:
+            return None
+        return {
+            "registration_number": vehicle.registration_number,
+            "make": vehicle.make,
+            "model": vehicle.model,
+            "colour": vehicle.colour,
+            "seat_capacity": vehicle.seat_capacity,
+            "verification_state": vehicle.verification_state,
+        }
+
+
+def _document(kind: str, label: str, *, reference: str, file_field, context) -> dict:
+    """One reviewable document, as the admin panel reads it."""
+    url = None
+    if file_field:
+        request = context.get("request")
+        url = request.build_absolute_uri(file_field.url) if request else file_field.url
+    return {
+        "kind": kind,
+        "label": label,
+        "reference": reference or "",
+        "has_reference": bool(reference),
+        "has_file": bool(file_field),
+        "file_url": url,
+    }
+
+
+class DriverDocumentSubmitSerializer(serializers.Serializer):
+    """A driver handing their documents to the admin queue.
+
+    Files are optional so the flow works from a device without a file picker:
+    a declared reference number is enough to submit, and the admin panel shows
+    exactly which slots have a scan attached and which do not. Neither the
+    verification state nor `is_online` is a field here — a driver cannot verify
+    themselves.
+    """
+
+    licence_number = serializers.CharField(max_length=40, required=False)
+    identity_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    licence_document = serializers.FileField(required=False)
+    identity_document = serializers.FileField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                "Provide at least one document detail to submit for review."
+            )
+        return attrs

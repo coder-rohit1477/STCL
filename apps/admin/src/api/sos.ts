@@ -26,8 +26,10 @@ export interface SosEvent {
 }
 
 /** Every alert still needing attention, newest first. */
-export const fetchOpenAlerts = () =>
-  apiRequest<SosEvent[]>("/admin/sos/");
+export const fetchOpenAlerts = () => apiRequest<SosEvent[]>("/admin/sos/");
+
+/** Every alert ever raised. An admin's `/sos/` scope is the whole platform. */
+export const fetchAllAlerts = () => apiRequest<SosEvent[]>("/sos/");
 
 /** TRIGGERED → ACKNOWLEDGED. Admin takes ownership. */
 export const acknowledgeAlert = (id: string) =>
