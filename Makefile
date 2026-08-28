@@ -26,7 +26,7 @@ setup: setup-backend setup-admin setup-mobile ## Full local setup (all three app
 	@echo ""
 	@echo "Setup complete. Next:"
 	@echo "  make backend   # Django on :8000"
-	@echo "  make admin     # admin panel on :5173"
+	@echo "  make admin     # admin panel on :5175"
 	@echo "  make test-all  # every test suite"
 
 setup-backend: ## Create the venv, install deps, run migrations

@@ -818,7 +818,7 @@ class Command(BaseCommand):
         out.write("\n  NEXT")
         out.write("  make backend    # http://127.0.0.1:8000")
         out.write(
-            "  make admin      # http://localhost:5173 — sign in as " + ctx["admin_user"].phone
+            "  make admin      # http://localhost:5175 — sign in as " + ctx["admin_user"].phone
         )
         out.write("  See docs/MENTOR_DEMO.md for the demonstration script.")
         out.write(

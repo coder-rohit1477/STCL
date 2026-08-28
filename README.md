@@ -64,7 +64,7 @@ mobile app.
 make setup       # create the venv, install deps, run migrations
 make demo-reset  # build the demonstration dataset
 make backend     # Django on http://127.0.0.1:8000
-make admin       # admin panel on http://localhost:5173
+make admin       # admin panel on http://localhost:5175
 ```
 
 Sign in to the panel as `+919000000303` / `demo-pass-1234`.

@@ -101,7 +101,7 @@ Two terminals:
 
 ```bash
 make backend          # Django on http://127.0.0.1:8000
-make admin            # admin panel on http://localhost:5173
+make admin            # admin panel on http://localhost:5175
 ```
 
 Then check you are looking at the **current** application:
@@ -118,10 +118,11 @@ lsof -nP -iTCP:8000 -sTCP:LISTEN     # who holds the port
 kill <pid>
 ```
 
-> **Port clash.** If another project already holds 5173, Vite moves to 5174 then
-> 5175, and all three are in the backend's allowed CORS origins — so the panel
-> keeps working. Read the port off the `make admin` output. If you need a
-> different port, add its origin to `DJANGO_CORS_ALLOWED_ORIGINS` in
+> **Port clash.** The panel is pinned to 5175 with `strictPort`, so it never
+> drifts onto a port another project is using. If 5175 is taken, `make admin`
+> fails immediately and says so rather than starting somewhere unexpected.
+> To move it, change `server.port` in `apps/admin/vite.config.ts` and add the
+> new origin to `DJANGO_CORS_ALLOWED_ORIGINS` in
 > `backend/api/.env`, or the panel will report that it cannot reach the backend.
 
 ## 6. Demo accounts
@@ -390,7 +391,7 @@ with no mandate and no renewal.
 ### The admin panel (Phase 5)
 
 Run the backend (`make backend`) and the panel (`make admin`, on
-<http://localhost:5173>).
+<http://localhost:5175>).
 
 **Sign in.** `+919000000303` / `demo-pass-1234`. There is no pasted token any
 more. Worth showing: try the *student's* phone number and password — the backend

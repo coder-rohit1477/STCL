@@ -13,7 +13,7 @@ Operational detail — install, ports, accounts, reset, limitations — is in
 ```bash
 make demo-reset       # clean, fully-populated database
 make backend          # terminal 1 — http://127.0.0.1:8000
-make admin            # terminal 2 — http://localhost:5173
+make admin            # terminal 2 — http://localhost:5175
 ```
 
 Then confirm you are on the current build:

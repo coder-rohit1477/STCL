@@ -72,17 +72,18 @@ Then check:
 cd apps/admin
 cp .env.example .env.local
 npm install
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:5175
 ```
 
 > Vite binds to `localhost`. On some systems `127.0.0.1` will not resolve —
-> use `http://localhost:5173`, or `npm run dev -- --host` to bind all interfaces.
+> use `http://localhost:5175`, or `npm run dev -- --host` to bind all interfaces.
 
 Sign in with an **ADMIN** account. After `manage.py seed_demo` that is
 `+919000000303` / `demo-pass-1234`. A student's or driver's credentials are
 refused by the backend before a token is issued, so they cannot open the panel.
 
-If you run the panel on a port other than 5173, add that origin to
+The panel is pinned to 5175 (`server.port` in `apps/admin/vite.config.ts`).
+If you move it to another port, add that origin to
 `DJANGO_CORS_ALLOWED_ORIGINS` in `backend/api/.env` — otherwise every call fails
 CORS and the panel reports it cannot reach the backend.
 

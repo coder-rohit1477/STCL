@@ -27,11 +27,13 @@ See the repository root [`README.md`](../../README.md) and
 ```bash
 npm install
 cp .env.example .env.local
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5175
 ```
 
 The backend must be running (`make backend`) and must allow this origin —
-`DJANGO_CORS_ALLOWED_ORIGINS` in `backend/api/.env` defaults to ports 5173.
+`DJANGO_CORS_ALLOWED_ORIGINS` in `backend/api/.env` already lists 5175.
+The dev port is pinned in `vite.config.ts` (`port: 5175`, `strictPort: true`)
+so the panel never drifts onto a port another local project is using.
 
 | Command | Does |
 |---|---|
