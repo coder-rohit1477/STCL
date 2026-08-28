@@ -114,6 +114,7 @@ class Command(BaseCommand):
 
         if options["reset"]:
             self._wipe_activity()
+            self._clear_pending_driver_review()
 
         student_user, student_profile = self._student(password)
         driver_user, driver_profile = self._driver(password, verified_by=None)
@@ -180,6 +181,40 @@ class Command(BaseCommand):
         DEMO_ADMIN_PHONE,
         DEMO_GUARDIAN_PHONE,
     )
+
+    def _clear_pending_driver_review(self) -> None:
+        """Return the pending driver to "documents submitted, never reviewed".
+
+        `--reset` promises a clean demo state, but the Admin -> Driver
+        Verification walkthrough consumes one: approving Rahul Verma is a
+        one-way move, because VERIFIED is terminal in the shared contract. So
+        once that step had been rehearsed the dataset held no driver awaiting
+        review, the demo step could not be repeated, and `verify_phase6` failed
+        on "a driver awaits verification".
+
+        This is fixture teardown — the same kind of operation as deleting the
+        activity rows in `_wipe_activity` — and it runs **only** on the explicit
+        `--reset` path. The verification rules are untouched: clearing
+        `documents_submitted_at` is what lets `_pending_driver` re-submit
+        through `verification.submit_documents`, and that service is what puts
+        the driver back in PENDING and takes them offline. An ordinary
+        `seed_demo` re-run still never undoes a real approval.
+
+        The other two drivers already survive a reset: `_driver` restores David
+        to VERIFIED + ONLINE, and `_rejected_driver` re-rejects Imran from
+        PENDING. Only the approval of the pending driver was irreversible.
+        """
+        from django.utils import timezone
+
+        DriverProfile.objects.filter(user__phone=DEMO_PENDING_DRIVER_PHONE).update(
+            verification_state=domain.VERIFICATION_PENDING,
+            documents_submitted_at=None,
+            verified_at=None,
+            verified_by=None,
+            rejection_reason="",
+            is_online=False,
+            updated_at=timezone.now(),
+        )
 
     def _wipe_activity(self) -> None:
         """Return the database to a clean demo state.
@@ -771,11 +806,18 @@ class Command(BaseCommand):
             + f"  David Kumar — {ctx['driver_profile'].verification_state}, "
             + ("ONLINE" if ctx["driver_profile"].is_online else "OFFLINE")
         )
+        pending_profile = ctx["pending_driver_profile"]
         out.write(
             "  Driver    "
             + ctx["pending_driver_user"].phone
-            + f"  Rahul Verma — {ctx['pending_driver_profile'].verification_state},"
-            + " awaiting admin review"
+            + f"  Rahul Verma — {pending_profile.verification_state}"
+            # Only PENDING is actually awaiting review. Printing the caption
+            # unconditionally once produced "VERIFIED, awaiting admin review".
+            + (
+                ", awaiting admin review"
+                if pending_profile.verification_state == domain.VERIFICATION_PENDING
+                else ""
+            )
         )
         out.write(
             "  Driver    "
