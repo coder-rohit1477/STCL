@@ -6,6 +6,7 @@ stays a one-liner. Values are read from backend/api/.env (see .env.example).
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -13,6 +14,15 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent.parent
+
+# The API contract version has exactly one source of truth:
+# packages/shared/domain.json, the same file core.domain reads for the enums.
+# Reading it here instead of repeating the number keeps the OpenAPI schema and
+# /api/v1/health/ from drifting apart — as a literal it stayed at Phase 0's
+# 0.1.0 while the contract itself moved to 0.2.0 in Phase 5.
+CONTRACT_VERSION: str = json.loads(
+    (REPO_ROOT / "packages" / "shared" / "domain.json").read_text()
+)["version"]
 
 load_dotenv(BASE_DIR / ".env")
 
@@ -140,7 +150,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "STCL API",
     "DESCRIPTION": "Student Commute and Logistics — backend API.",
-    "VERSION": "0.1.0",
+    "VERSION": CONTRACT_VERSION,
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
