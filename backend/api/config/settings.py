@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "payments",
     "safety",
     "engagement",
+    "commute",
     "console",
 ]
 

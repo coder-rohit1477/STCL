@@ -15,6 +15,14 @@ from core import domain
 from core.models import TimeStampedModel
 from rides.models import Ride
 
+#: Shared field arguments for a per-category rating score. Every category is
+#: optional and, like the overall score, sits on a 1-5 scale.
+RATING_CATEGORY = {
+    "null": True,
+    "blank": True,
+    "validators": [MinValueValidator(1), MaxValueValidator(5)],
+}
+
 
 class Notification(TimeStampedModel):
     """An in-app / push notification addressed to one user."""
@@ -72,6 +80,20 @@ class Rating(TimeStampedModel):
         validators=[MinValueValidator(1), MaxValueValidator(5)]
     )
     comment = models.TextField(blank=True)
+
+    # -- structured feedback -------------------------------------------------
+    #
+    # `score` stays the overall rating. These four break it down, so "3 out of
+    # 5" can be read as *why*, and a driver's dashboard can show where they are
+    # strong rather than one undifferentiated number.
+    #
+    # All nullable: existing rows predate them, and a rater may skip a category
+    # without invalidating their overall score. Both existing constraints —
+    # one rating per rater per ride, and no self-rating — are untouched.
+    punctuality = models.PositiveSmallIntegerField(**RATING_CATEGORY)
+    behaviour = models.PositiveSmallIntegerField(**RATING_CATEGORY)
+    safety = models.PositiveSmallIntegerField(**RATING_CATEGORY)
+    driving_quality = models.PositiveSmallIntegerField(**RATING_CATEGORY)
 
     class Meta(TimeStampedModel.Meta):
         db_table = "engagement_rating"

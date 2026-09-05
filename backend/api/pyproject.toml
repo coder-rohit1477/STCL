@@ -18,7 +18,8 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = [
-    "accounts", "core", "engagement", "fleet", "payments", "rides", "safety", "config",
+    "accounts", "commute", "core", "engagement", "fleet", "payments", "rides", "safety",
+    "config",
 ]
 
 [tool.pytest.ini_options]

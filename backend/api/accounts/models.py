@@ -86,6 +86,21 @@ class StudentProfile(TimeStampedModel):
     university_id = models.CharField(max_length=40, unique=True)
     college_name = models.CharField(max_length=150, blank=True)
     home_address = models.CharField(max_length=255, blank=True)
+    #: Where `home_address` actually is. Nullable because most of the existing
+    #: rows are addresses that were never geocoded, and pickup grouping simply
+    #: skips a student it cannot place rather than guessing a location.
+    home_latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    home_longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    #: This student's monthly commute fee before any reduction. Null means "use
+    #: the institution default", so changing that default does not require
+    #: rewriting every student row.
+    base_monthly_fee = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True
+    )
     verification_state = models.CharField(
         max_length=16,
         choices=domain.VERIFICATION_STATE_CHOICES,
@@ -141,10 +156,33 @@ class DriverProfile(TimeStampedModel):
         limit_choices_to={"role": domain.ROLE_ADMIN},
     )
     is_online = models.BooleanField(default=False, help_text="Driver has toggled availability on.")
+
+    # -- performance ---------------------------------------------------------
+    #
+    # Every figure below is an aggregate over `engagement.Rating` rows, and all
+    # of them are **recomputed from scratch** rather than incremented, so an
+    # aggregate can never drift away from the ratings it summarises. Nothing
+    # writes them yet; the service that does arrives with the ratings API.
     average_rating = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    ratings_count = models.PositiveIntegerField(default=0)
+    punctuality_avg = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    behaviour_avg = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    safety_avg = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    driving_avg = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    completed_rides_count = models.PositiveIntegerField(default=0)
+    performance_points = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Overall standing on a 0-100 scale, derived from average_rating.",
+    )
 
     class Meta(TimeStampedModel.Meta):
         db_table = "accounts_driver_profile"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(performance_points__lte=100),
+                name="driver_performance_points_max_100",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Driver {self.licence_number} ({self.verification_state})"

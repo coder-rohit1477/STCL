@@ -17,7 +17,14 @@ class Vehicle(TimeStampedModel):
     make = models.CharField(max_length=60)
     model = models.CharField(max_length=60)
     colour = models.CharField(max_length=30, blank=True)
-    seat_capacity = models.PositiveSmallIntegerField(default=4)
+    #: Seats available to students. The default describes a shared campus cab
+    #: rather than a private car, but note that every current creation path
+    #: passes this explicitly, so changing it here does not resize any existing
+    #: vehicle and does not by itself produce a larger fleet.
+    seat_capacity = models.PositiveSmallIntegerField(default=10)
+    #: True for a vehicle in the shared commute fleet, as opposed to a driver's
+    #: own car used for single rides. Pickup grouping only assigns cabs.
+    is_cab = models.BooleanField(default=False)
     registration_document = models.FileField(upload_to="vehicle_docs/rc/", blank=True)
     verification_state = models.CharField(
         max_length=16,

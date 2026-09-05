@@ -208,3 +208,89 @@ def test_a_driver_cannot_self_verify_through_the_api(seeded, api, django_user_mo
 
     assert response.status_code == 200, response.content
     assert _profile().verification_state == domain.VERIFICATION_PENDING
+
+
+# ------------------------------------------------------------ commute rows
+
+
+def test_reset_clears_commute_rows_and_their_protected_parents(seeded, db):
+    """`--reset` must survive the commute tables, several of which are PROTECTed.
+
+    The failure this guards is specific, and would only surface once the demo
+    dataset grows: `MonthlyFeeStatement.student` and `FeePayment.statement` are
+    PROTECTed because they are financial records, and `CabAssignment.vehicle`
+    and `.driver` are PROTECTed so a roster cannot vanish with the account
+    behind it. Deleting a stray account cascades
+    User -> DriverProfile -> Vehicle, which walks straight into those
+    constraints unless the commute rows are deleted first.
+
+    So this builds one row in every commute table, hangs the roster off a
+    *stray* (non-demo) driver — the kind `--reset` removes — and asserts the
+    reset still completes and leaves the documented demo state intact.
+    """
+    from datetime import date
+    from decimal import Decimal
+
+    from django.contrib.auth import get_user_model
+
+    from accounts.models import DriverProfile, StudentProfile
+    from commute.models import (
+        CabAssignment,
+        CollegeHoliday,
+        FeePayment,
+        MonthlyFeeStatement,
+        PickupCluster,
+        StudentAbsence,
+        StudentAssignment,
+    )
+    from fleet.models import Vehicle
+
+    user_model = get_user_model()
+    student = StudentProfile.objects.first()
+
+    stray_user = user_model.objects.create_user(
+        phone="+919000009999", password="x", full_name="Stray Driver", role=domain.ROLE_DRIVER
+    )
+    stray_driver = DriverProfile.objects.create(user=stray_user, licence_number="RJ14-STRAY-01")
+    stray_vehicle = Vehicle.objects.create(
+        driver=stray_driver, registration_number="RJ14-ST-0001", make="Tata", model="Winger"
+    )
+
+    cluster = PickupCluster.objects.create(
+        name="Vaishali Nagar",
+        centre_latitude=Decimal("26.909700"),
+        centre_longitude=Decimal("75.742500"),
+    )
+    cab = CabAssignment.objects.create(
+        cluster=cluster, vehicle=stray_vehicle, driver=stray_driver
+    )
+    StudentAssignment.objects.create(student=student, cab_assignment=cab, pickup_sequence=1)
+    statement = MonthlyFeeStatement.objects.create(
+        student=student,
+        period_year=2026,
+        period_month=9,
+        base_fee=Decimal("4000.00"),
+        payable_amount=Decimal("4000.00"),
+    )
+    FeePayment.objects.create(statement=statement, amount=Decimal("4000.00"))
+    StudentAbsence.objects.create(
+        student=student, start_date=date(2026, 9, 1), end_date=date(2026, 9, 5)
+    )
+    CollegeHoliday.objects.create(
+        name="Diwali", start_date=date(2026, 11, 5), end_date=date(2026, 11, 20)
+    )
+
+    _seed("--reset")
+
+    for model in (
+        PickupCluster,
+        CabAssignment,
+        StudentAssignment,
+        CollegeHoliday,
+        StudentAbsence,
+        MonthlyFeeStatement,
+        FeePayment,
+    ):
+        assert model.objects.count() == 0, f"{model.__name__} survived --reset"
+    assert not user_model.objects.filter(phone="+919000009999").exists()
+    assert _profile().verification_state == domain.VERIFICATION_PENDING

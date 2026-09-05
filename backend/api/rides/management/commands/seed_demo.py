@@ -224,8 +224,30 @@ class Command(BaseCommand):
         and payments reference rides, and `Ride.student` is PROTECTed — so rides
         must go before the students who booked them.
 
+        The commute rows follow the same rule and are deleted for the same
+        reason. `FeePayment.statement` and `MonthlyFeeStatement.student` are
+        PROTECTed because they are financial records, and
+        `CabAssignment.vehicle`/`.driver` are PROTECTed so a roster cannot
+        vanish with the account behind it — which means all of them must go
+        before the accounts do. Deleting a user otherwise cascades
+        User -> DriverProfile -> Vehicle straight into a ProtectedError.
+
+        These tables are empty until the demo dataset is extended, so today
+        every count below is zero. They are wiped anyway because the summary
+        line omits zero counts, so adding them now costs nothing visible and
+        keeps `--reset` correct from the first row that is written.
+
         Only reachable in demo mode: `handle` refuses to run otherwise.
         """
+        from commute.models import (
+            CabAssignment,
+            CollegeHoliday,
+            FeePayment,
+            MonthlyFeeStatement,
+            PickupCluster,
+            StudentAbsence,
+            StudentAssignment,
+        )
         from engagement.models import Complaint, Notification
         from payments.models import Payment, Subscription
         from rides.models import RideLocationPing
@@ -239,6 +261,15 @@ class Command(BaseCommand):
             "plans": Subscription.objects.all().delete()[0],
             "location pings": RideLocationPing.objects.all().delete()[0],
             "rides": Ride.objects.all().delete()[0],
+            # Commute: payments before statements, rosters before the vehicles
+            # and drivers they PROTECT.
+            "fee payments": FeePayment.objects.all().delete()[0],
+            "fee statements": MonthlyFeeStatement.objects.all().delete()[0],
+            "student assignments": StudentAssignment.objects.all().delete()[0],
+            "cab assignments": CabAssignment.objects.all().delete()[0],
+            "pickup clusters": PickupCluster.objects.all().delete()[0],
+            "absences": StudentAbsence.objects.all().delete()[0],
+            "college holidays": CollegeHoliday.objects.all().delete()[0],
         }
         # Accounts last: rides referenced their students, and those are gone now.
         strays = User.objects.exclude(phone__in=self.DEMO_PHONES)
