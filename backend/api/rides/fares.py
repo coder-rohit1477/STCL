@@ -17,14 +17,17 @@ is a domain decision, not deployment configuration. Amounts are INR.
 
 from __future__ import annotations
 
-import math
 from decimal import ROUND_HALF_UP, Decimal
+
+from core import geo
 
 BASE_FARE = Decimal("30.00")
 PER_KM_RATE = Decimal("12.00")
 MINIMUM_FARE = Decimal("50.00")
 
-EARTH_RADIUS_KM = 6371.0088
+#: Re-exported from `core.geo`, which now owns the constant. Kept as a public
+#: name here because it was one before.
+EARTH_RADIUS_KM = geo.EARTH_RADIUS_KM
 
 _TWO_PLACES = Decimal("0.01")
 
@@ -40,17 +43,12 @@ def haversine_km(
     Used instead of a Google Distance Matrix call so the prototype has no
     external dependency and no API key. When Maps is integrated in a later
     phase, only this function needs replacing — the fare formula is unchanged.
-    """
-    phi1, phi2 = math.radians(float(lat1)), math.radians(float(lat2))
-    delta_phi = phi2 - phi1
-    delta_lambda = math.radians(float(lon2) - float(lon1))
 
-    a = (
-        math.sin(delta_phi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2
-    )
-    distance = 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
-    return Decimal(str(distance)).quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
+    The arithmetic moved to `core.geo.haversine_km`, which is the project's one
+    geodesic implementation. This signature — four scalars rather than two
+    pairs — is what the fare code reads best, so it stays.
+    """
+    return geo.haversine_km((lat1, lon1), (lat2, lon2))
 
 
 def quote_fare(distance_km: Decimal) -> Decimal:

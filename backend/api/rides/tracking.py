@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from decimal import ROUND_HALF_UP, Decimal
 
-from core import domain
+from core import domain, geo
 
 #: Simulated steps per leg. Step 0 is the leg's origin; STEPS is its end.
 SIMULATION_STEPS = 8
@@ -32,7 +32,6 @@ SIMULATION_STEPS = 8
 APPROACH_DISTANCE_KM = 2.0
 
 _SIX_PLACES = Decimal("0.000001")
-_EARTH_RADIUS_KM = 6371.0088
 
 
 def _q(value: float | Decimal) -> Decimal:
@@ -91,16 +90,13 @@ def distance_km(
     a: tuple[Decimal, Decimal],
     b: tuple[Decimal, Decimal],
 ) -> Decimal:
-    """Great-circle distance in km between two points, to 2 decimal places."""
-    phi1, phi2 = math.radians(float(a[0])), math.radians(float(b[0]))
-    delta_phi = phi2 - phi1
-    delta_lambda = math.radians(float(b[1]) - float(a[1]))
-    h = (
-        math.sin(delta_phi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2
-    )
-    km = 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(h))
-    return Decimal(str(km)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    """Great-circle distance in km between two points, to 2 decimal places.
+
+    Delegates to `core.geo.haversine_km`, the project's one geodesic
+    implementation. The name and signature stay because tracking, payments and
+    the admin serializers all call it.
+    """
+    return geo.haversine_km(a, b)
 
 
 def leg_for_state(state: str) -> str | None:
