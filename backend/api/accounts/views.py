@@ -19,6 +19,7 @@ from accounts.serializers import (
     GuardianPermissionsSerializer,
     GuardianStudentSerializer,
     RegistrationSerializer,
+    StudentProfileSerializer,
     UserSerializer,
 )
 from core.permissions import IsDriver, IsGuardian, IsStudent
@@ -136,6 +137,27 @@ class GuardianStudentListView(APIView):
 
 
 # ------------------------------------------- Phase 5: driver documents
+
+
+class StudentProfileView(APIView):
+    """The student's own identity and personal details.
+
+    `/auth/me/` returns the account; this returns the person — university id,
+    college, address and the commute schedule their monthly fee is calculated
+    against. There is no identifier in the URL and none is accepted: the profile
+    returned is always the caller's own, which is what makes another student's
+    profile unreachable rather than merely forbidden.
+    """
+
+    permission_classes = [IsStudent]
+
+    @extend_schema(
+        responses={200: StudentProfileSerializer},
+        summary="My student profile",
+    )
+    def get(self, request):
+        profile = _student_profile(request)
+        return Response(StudentProfileSerializer(profile).data)
 
 
 class DriverProfileView(APIView):

@@ -13,6 +13,8 @@ urlpatterns = [
     path("api/v1/", include("rides.urls")),
     path("api/v1/", include("accounts.guardian_urls")),
     path("api/v1/", include("accounts.driver_urls")),
+    path("api/v1/", include("accounts.student_urls")),
+    path("api/v1/", include("commute.urls")),
     path("api/v1/", include("fleet.urls")),
     path("api/v1/", include("safety.urls")),
     path("api/v1/", include("engagement.urls")),

@@ -322,3 +322,55 @@ class DriverDocumentSubmitSerializer(serializers.Serializer):
                 "Provide at least one document detail to submit for review."
             )
         return attrs
+
+
+class StudentProfileSerializer(serializers.Serializer):
+    """A student's own identity, as only they see it.
+
+    A plain `Serializer` with named fields rather than a `ModelSerializer`: a
+    column added to `StudentProfile` later must not become student-visible
+    because nobody remembered to exclude it. What is exposed here is exposed on
+    purpose.
+
+    Two fields are deliberately absent.
+
+    **Home coordinates.** `home_latitude` and `home_longitude` exist solely as an
+    input to pickup grouping — no client in this project reads them, and precise
+    coordinates are the most sensitive datum on the profile. The student's own
+    `home_address` is the human-meaningful version and is what a portal shows.
+
+    **`base_monthly_fee`.** The resolved figure already appears on every
+    statement, and a second source for one number is how the two drift apart.
+    """
+
+    id = serializers.UUIDField(source="public_id", read_only=True)
+    university_id = serializers.CharField(read_only=True)
+    full_name = serializers.CharField(source="user.full_name", read_only=True)
+    phone = serializers.CharField(source="user.phone", read_only=True)
+    email = serializers.CharField(source="user.email", read_only=True)
+    college_name = serializers.CharField(read_only=True)
+    home_address = serializers.CharField(read_only=True)
+    verification_state = serializers.CharField(read_only=True)
+    verification_state_label = serializers.SerializerMethodField()
+    commute_weekdays = serializers.SerializerMethodField()
+    commute_weekdays_source = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField(read_only=True)
+
+    def get_verification_state_label(self, student) -> str:
+        return dict(domain.VERIFICATION_STATE_CHOICES).get(
+            student.verification_state, student.verification_state
+        )
+
+    def get_commute_weekdays(self, student) -> list[str]:
+        """The days this student actually travels, defaults resolved.
+
+        Resolved rather than raw, because an empty list on the profile means
+        "use the institution default" and a student reading their own schedule
+        needs the answer, not the sentinel.
+        """
+        from django.conf import settings
+
+        return list(student.commute_weekdays or settings.STCL_COMMUTE_WEEKDAYS)
+
+    def get_commute_weekdays_source(self, student) -> str:
+        return "STUDENT" if student.commute_weekdays else "INSTITUTION_DEFAULT"

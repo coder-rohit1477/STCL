@@ -58,11 +58,18 @@ class FareQuoteSerializer(serializers.Serializer):
 
 
 class DriverSummarySerializer(serializers.Serializer):
-    """Driver details revealed to the student once a ride is ACCEPTED."""
+    """Driver details revealed to the student once a ride is ACCEPTED.
+
+    Name, number and standing — what a passenger needs to recognise their driver
+    and get hold of them. The licence number used to be here too; it is
+    administrative data a passenger has no use for, and a driver's licence is
+    theirs rather than something disclosed to everyone they carry. The admin
+    panel still sees it through `console.AdminRideDetailSerializer`, which is
+    where a document reference belongs.
+    """
 
     full_name = serializers.CharField(source="user.full_name")
     phone = serializers.CharField(source="user.phone")
-    licence_number = serializers.CharField()
     average_rating = serializers.DecimalField(max_digits=3, decimal_places=2, allow_null=True)
 
 
