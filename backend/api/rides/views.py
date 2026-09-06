@@ -18,6 +18,11 @@ from rest_framework.views import APIView
 from accounts import services as accounts_services
 from core import domain
 from core.permissions import IsDriver, IsGuardian, IsStudent, IsVerifiedDriver
+from engagement import ratings
+from engagement.rating_serializers import (
+    RatingSerializer,
+    RatingSubmitSerializer,
+)
 from rides import maps, services, tracking
 from rides.models import Ride
 from rides.serializers import (
@@ -292,6 +297,62 @@ class RideDetailView(APIView):
         if is_open_request and driver.can_accept_rides:
             return Response(RideRequestSerializer(ride).data)
         raise NotFound("No such ride.")
+
+
+class RideRatingView(APIView):
+    """The student's rating of the driver who completed their ride.
+
+    Lives here, beside `RideDetailView`, because the rule that matters most is a
+    *ride* rule that already exists in this module: **this ride is the caller's,
+    or it is a 404**. Re-implementing that in the engagement app would make a
+    second copy of a security check, and a second copy is the one that drifts.
+
+    The rules themselves are not here. `engagement.ratings` decides who may
+    rate, when, and what it does to the driver's standing; this view resolves
+    the ride, confirms ownership and delegates.
+
+    `GET` returns **only the caller's own rating**. `Rating` is bidirectional —
+    a driver rates the student too — so a query by ride alone would let a
+    student read the driver's opinion of them.
+
+    Rating a ride never moves it. No transition is called from here.
+    """
+
+    permission_classes = [IsStudent]
+
+    @extend_schema(
+        responses={200: RatingSerializer},
+        summary="My rating of this ride, if I have left one",
+    )
+    def get(self, request, public_id):
+        student = _student_profile(request)
+        ride = ratings.rateable_ride(student=student, public_id=public_id)
+        rating = ratings.rating_by(ride=ride, rater=request.user)
+        return Response({"rating": RatingSerializer(rating).data if rating else None})
+
+    @extend_schema(
+        request=RatingSubmitSerializer,
+        responses={201: RatingSerializer},
+        summary="Rate the driver who completed this ride",
+    )
+    def post(self, request, public_id):
+        student = _student_profile(request)
+        payload = RatingSubmitSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+
+        rating = ratings.submit_rating(
+            student=student,
+            rater=request.user,
+            public_id=public_id,
+            score=data["score"],
+            comment=data.get("comment", ""),
+            punctuality=data.get("punctuality"),
+            behaviour=data.get("behaviour"),
+            safety=data.get("safety"),
+            driving_quality=data.get("driving_quality"),
+        )
+        return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
 
 
 # ------------------------------------------------- Phase 2: ride lifecycle

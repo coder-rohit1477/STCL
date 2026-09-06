@@ -22,6 +22,7 @@ from rides.views import (
     GuardianActiveRidesView,
     GuardianRideHistoryView,
     RideDetailView,
+    RideRatingView,
     RideTrackView,
     StudentActiveRideView,
     StudentRideListCreateView,
@@ -99,5 +100,6 @@ urlpatterns = [
     # --- Shared: must come after the more specific /rides/ paths above ---
     path("rides/<uuid:public_id>/cancel/", CancelRideView.as_view(), name="ride-cancel"),
     path("rides/<uuid:public_id>/track/", RideTrackView.as_view(), name="ride-track"),
+    path("rides/<uuid:public_id>/rating/", RideRatingView.as_view(), name="ride-rating"),
     path("rides/<uuid:public_id>/", RideDetailView.as_view(), name="ride-detail"),
 ]
