@@ -190,6 +190,7 @@ def submit_rating(
 # ---------------------------------------------------------------- aggregates
 
 
+@transaction.atomic
 def recompute_driver_performance(driver: DriverProfile) -> DriverProfile:
     """Rebuild a driver's standing from every rating they have received.
 
@@ -202,7 +203,36 @@ def recompute_driver_performance(driver: DriverProfile) -> DriverProfile:
     same as badly rated, and a zero there would say the wrong thing. Points are
     0 in that case because the column cannot be null; the API returns both, so
     the pair is unambiguous.
+
+    Serialisation
+    -------------
+    The profile row is **locked before the aggregate is read**, and held until
+    the enclosing transaction commits. Without that, two ratings for two
+    *different* rides of the same driver do not contend: they lock different
+    `Ride` rows, both read an aggregate that cannot see the other's uncommitted
+    insert, and the second `UPDATE` overwrites the first with a count that is
+    already wrong. That is the classic lost update, and PostgreSQL's default
+    READ COMMITTED permits it — it rules out dirty reads, not this.
+
+    Taking the row lock first makes the second caller wait, and because each
+    statement under READ COMMITTED takes a fresh snapshot, its aggregate then
+    sees the rating the first caller committed.
+
+    `@transaction.atomic` is what makes both invocation modes safe. Called
+    standalone it opens the transaction `select_for_update` requires; called
+    from `submit_rating` it becomes a savepoint inside that transaction, and a
+    savepoint does not release a row lock — so the lock still spans the whole
+    submission rather than being dropped halfway through it.
+
+    Lock order is **Ride -> DriverProfile**, matching `submit_rating`. Nothing
+    in the project takes them the other way round: the only other DriverProfile
+    lock is `accounts.verification._locked_driver`, and that module never
+    imports `rides.models` at all.
     """
+    # Re-read under the lock: the instance the caller handed us may predate a
+    # concurrent write, and it is the locked row this function must work from.
+    driver = DriverProfile.objects.select_for_update().select_related("user").get(pk=driver.pk)
+
     ratings = Rating.objects.filter(rated_user=driver.user)
 
     overall = ratings.aggregate(mean=Avg("score"), total=Count("pk"))

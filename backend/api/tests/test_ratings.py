@@ -451,3 +451,191 @@ def test_recent_comments_omit_empty_ones(db, completed_ride, verified_online_dri
         ride=completed_ride, rated_by=student, rated_user=driver.user, score=5, comment=""
     )
     assert list(ratings.recent_comments(driver)) == []
+
+
+# ------------------------------------------------- concurrency (regression)
+
+
+def test_two_ratings_for_different_rides_of_one_driver_cannot_go_stale(
+    transactional_db, django_db_serialized_rollback
+):
+    """The reproduced Phase G defect: concurrent ratings losing an update.
+
+    Ride A and Ride B are different rows, so `select_for_update(of=("self",))`
+    on the ride grants two locks that do not exclude each other. Before the fix
+    both transactions read an aggregate that could not see the other's
+    uncommitted insert, and the second `UPDATE` overwrote the first — leaving
+    `ratings_count = 1` when two ratings existed, and an average taken from one
+    of them. PostgreSQL's READ COMMITTED permits that; it rules out dirty reads,
+    not lost updates.
+
+    This runs the **real** `submit_rating` in two threads against a real
+    database. Nothing is mocked. A `post_save` receiver on `Rating` holds both
+    threads at a barrier *after* each has inserted and *before* either
+    recomputes, which is exactly the window the defect lived in — so the test
+    would fail deterministically without the profile lock.
+    """
+    import threading
+
+    from django.contrib.auth import get_user_model
+    from django.db import connections
+    from django.db.models.signals import post_save
+
+    from accounts.models import DriverProfile, StudentProfile
+    from rides.models import Ride
+
+    user_model = get_user_model()
+
+    driver_user = user_model.objects.create_user(
+        phone="+919544000001", password=PW, full_name="Race Driver", role=domain.ROLE_DRIVER
+    )
+    driver = DriverProfile.objects.create(
+        user=driver_user, licence_number="RJ14-RACE-99", verification_state="VERIFIED"
+    )
+
+    riders = []
+    for index in (1, 2):
+        student_user = user_model.objects.create_user(
+            phone=f"+91954400001{index}", password=PW,
+            full_name=f"Race Student {index}", role=domain.ROLE_STUDENT,
+        )
+        profile = StudentProfile.objects.create(
+            user=student_user, university_id=f"MUJRACE{index:04d}"
+        )
+        ride = Ride.objects.create(
+            student=profile, driver=driver, state=domain.RIDE_COMPLETED,
+            pickup_address="a", pickup_latitude="26.84", pickup_longitude="75.56",
+            dropoff_address="b", dropoff_latitude="26.90", dropoff_longitude="75.74",
+        )
+        riders.append((student_user, profile, ride))
+
+    # Both inserts land before either recompute — the exact race window.
+    both_inserted = threading.Barrier(2, timeout=20)
+
+    def hold_after_insert(sender, instance, created, **kwargs):
+        if created:
+            both_inserted.wait()
+
+    post_save.connect(hold_after_insert, sender=Rating)
+
+    errors: list[Exception] = []
+
+    def rate(rider, score):
+        student_user, profile, ride = rider
+        try:
+            ratings.submit_rating(
+                student=profile, rater=student_user, public_id=ride.public_id,
+                score=score, punctuality=score,
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced in the assertion below
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    try:
+        threads = [
+            threading.Thread(target=rate, args=(riders[0], 5)),
+            threading.Thread(target=rate, args=(riders[1], 1)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+    finally:
+        post_save.disconnect(hold_after_insert, sender=Rating)
+
+    assert errors == [], f"a submission failed: {errors}"
+
+    driver.refresh_from_db()
+    stored = Rating.objects.filter(rated_user=driver_user).count()
+
+    assert stored == 2, "both ratings must have committed"
+    assert driver.ratings_count == 2, "the count must not lose an update"
+    assert driver.average_rating == Decimal("3.00"), "mean of 5 and 1"
+    assert driver.performance_points == 60, "3.00 x 20"
+    assert driver.punctuality_avg == Decimal("3.00"), "categories must not go stale either"
+    assert driver.ratings_count == stored, "the aggregate must agree with the rows"
+
+
+# --------------------------------------- the IntegrityError branch itself
+
+
+def test_the_integrityerror_branch_returns_a_clean_409(
+    db, student, completed_ride, verified_online_driver, monkeypatch
+):
+    """Reaches `Rating.objects.create()`'s IntegrityError, not the pre-check.
+
+    The ordinary duplicate never gets that far: `rating_by` sees the existing
+    row and raises first. Only a genuine race arrives at the insert with the
+    check already passed, so the check is neutralised here to put the code on
+    that path — which no other test in this file does.
+    """
+    Rating.objects.create(
+        ride=completed_ride, rated_by=student, rated_user=verified_online_driver, score=3
+    )
+    ratings.recompute_driver_performance(verified_online_driver.driver_profile)
+    driver = verified_online_driver.driver_profile
+    driver.refresh_from_db()
+    before = (driver.average_rating, driver.ratings_count, driver.performance_points)
+
+    # The pre-check reports "no rating", exactly as it would if a concurrent
+    # transaction had committed one a moment after the check ran.
+    monkeypatch.setattr(ratings, "rating_by", lambda **kwargs: None)
+
+    with pytest.raises(ratings.RatingUnavailable):
+        ratings.submit_rating(
+            student=student.student_profile,
+            rater=student,
+            public_id=completed_ride.public_id,
+            score=5,
+        )
+
+    assert Rating.objects.count() == 1, "no partial write survives the refused insert"
+    driver.refresh_from_db()
+    assert (driver.average_rating, driver.ratings_count, driver.performance_points) == before
+
+
+def test_the_integrityerror_branch_leaves_an_outer_transaction_usable(
+    db, student, completed_ride, verified_online_driver, monkeypatch
+):
+    """A caller's transaction must survive the refused insert.
+
+    An IntegrityError poisons its transaction, and any query afterwards raises
+    `TransactionManagementError`. What saves this is that `submit_rating` is
+    itself atomic, so nested inside a caller it is a savepoint: the failure
+    rolls back to that savepoint and the outer transaction stays usable. No
+    query runs between the `except` and the `raise`, which is what makes the
+    pattern safe without a second savepoint around the insert.
+    """
+    from django.db import connection
+
+    Rating.objects.create(
+        ride=completed_ride, rated_by=student, rated_user=verified_online_driver, score=3
+    )
+    monkeypatch.setattr(ratings, "rating_by", lambda **kwargs: None)
+
+    with transaction.atomic():
+        with pytest.raises(ratings.RatingUnavailable):
+            ratings.submit_rating(
+                student=student.student_profile,
+                rater=student,
+                public_id=completed_ride.public_id,
+                score=5,
+            )
+        assert not connection.needs_rollback, "the outer transaction must not be poisoned"
+        assert Rating.objects.count() == 1, "and it must still be queryable"
+
+
+def test_the_api_reports_the_integrityerror_race_as_409(
+    api, student, completed_ride, verified_online_driver, monkeypatch
+):
+    """The same race, through HTTP: a clean 409, never a 500."""
+    Rating.objects.create(
+        ride=completed_ride, rated_by=student, rated_user=verified_online_driver, score=3
+    )
+    monkeypatch.setattr(ratings, "rating_by", lambda **kwargs: None)
+
+    response = api.login_as(student).post(rating_url(completed_ride), payload())
+
+    assert response.status_code == 409
+    assert Rating.objects.count() == 1
