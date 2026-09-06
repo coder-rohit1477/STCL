@@ -665,6 +665,17 @@ def test_an_impossible_month_is_refused(make_student):
 
 
 def test_demo_reset_clears_statements_and_payments(make_student, settings):
+    """`--reset` removes the statements and payments it finds.
+
+    It then *rebuilds* the demonstration dataset, which now includes three
+    months of statements — so this asserts the rows it made are gone by
+    identity, and that the accounts behind them went too. Counting the table to
+    zero would no longer distinguish "the wipe worked" from "the seeder broke".
+
+    No fee payment is seeded: settling a statement has no interface in this
+    phase, and the demo dataset does not invent one. That is why the payment
+    table is still asserted empty.
+    """
     from io import StringIO
 
     from django.core.management import call_command
@@ -672,10 +683,18 @@ def test_demo_reset_clears_statements_and_payments(make_student, settings):
     settings.STCL_DEMO_MODE = True
     student = make_student()
     billing.recompute_month(year=YEAR, month=MONTH)
-    billing.open_fee_payment(statement=statement_of(student))
+    statement = statement_of(student)
+    billing.open_fee_payment(statement=statement)
     assert FeePayment.objects.exists()
+
+    doomed = statement.public_id
+    phone = student.user.phone
 
     call_command("seed_demo", "--reset", stdout=StringIO())
 
-    assert MonthlyFeeStatement.objects.count() == 0
+    assert not MonthlyFeeStatement.objects.filter(public_id=doomed).exists()
+    assert not StudentProfile.objects.filter(user__phone=phone).exists()
+    assert not MonthlyFeeStatement.objects.filter(period_year=YEAR, period_month=MONTH).exists()
     assert FeePayment.objects.count() == 0
+    # The rebuild ran: the reset ends on the documented dataset.
+    assert MonthlyFeeStatement.objects.exists()

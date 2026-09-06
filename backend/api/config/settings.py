@@ -213,7 +213,21 @@ STCL_CAMPUS_LONGITUDE = Decimal(env("STCL_CAMPUS_LONGITUDE", "75.565100"))
 
 #: Named localities used to label a cluster, nearest centre wins. Empty means
 #: clusters are numbered instead. Naming is cosmetic and never affects grouping.
-STCL_PICKUP_LANDMARKS: list[dict] = []
+#:
+#: These are the Jaipur localities the demonstration roster is built around, so
+#: a student's portal says "Vaishali Nagar" rather than "Cluster 03" and a
+#: driver's cab is named after somewhere real. A deployment replaces them with
+#: its own; `test_seed_demo_reset` asserts they still match the seeded
+#: neighbourhoods, so the two cannot drift apart unnoticed.
+STCL_PICKUP_LANDMARKS: list[dict] = [
+    {"name": "Bhankrota", "latitude": "26.870000", "longitude": "75.670000"},
+    {"name": "Vaishali Nagar", "latitude": "26.910325", "longitude": "75.741875"},
+    {"name": "Malviya Nagar", "latitude": "26.853500", "longitude": "75.805000"},
+    {"name": "Amer Road", "latitude": "26.985500", "longitude": "75.851300"},
+    {"name": "Mansarovar", "latitude": "26.852143", "longitude": "75.754285"},
+    {"name": "Jamdoli", "latitude": "26.865833", "longitude": "75.900833"},
+    {"name": "Chomu", "latitude": "27.166000", "longitude": "75.722000"},
+]
 
 STCL_CLUSTER_ALGORITHM_VERSION = "v1"
 

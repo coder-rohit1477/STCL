@@ -16,13 +16,20 @@ refuse to produce.
 
 What a full seed leaves behind, so no admin screen is empty:
 
-* 3 students, one with a guardian and an emergency contact
+* 46 students, one with a guardian and an emergency contact
 * a VERIFIED + ONLINE driver, a PENDING driver awaiting review, a REJECTED one
+* six verified cab drivers running the shared commute fleet
 * rides in REQUESTED, IN_PROGRESS (with location pings), COMPLETED and CANCELLED
 * PAID and PENDING payments, and one ACTIVE monthly plan
 * one **open** SOS alert on the in-progress ride
 * complaints in OPEN, IN_REVIEW and RESOLVED
+* pickup groups, cab rosters and three months of fee statements
+* post-ride ratings on four drivers, and two left deliberately unrated
 * the notifications all of the above generate
+
+The commute half lives in `commute.demo`, which holds the fixture; this command
+orchestrates it. Neither writes a roster or a statement directly — see that
+module for why that matters.
 
 Passwords come from the environment (see backend/api/.env.example) and fall back
 to an obvious development value. No credential is hardcoded as a secret.
@@ -38,6 +45,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from accounts.models import DriverProfile, StudentProfile, User
+from commute import demo as commute_demo
 from core import domain
 from fleet.models import Vehicle
 from rides.models import Geofence, Ride
@@ -101,6 +109,16 @@ class Command(BaseCommand):
             action="store_true",
             help="Seed accounts, vehicles and the geofence, but no activity.",
         )
+        parser.add_argument(
+            "--fees-month",
+            metavar="YYYY-MM",
+            default=None,
+            help=(
+                "The month the fee statements treat as 'this month'. Defaults to "
+                "the current month, so the student portal's current-fee screen is "
+                "never empty. Pin it to make a run byte-reproducible."
+            ),
+        )
 
     @transaction.atomic
     def handle(self, *args, **options) -> None:
@@ -139,6 +157,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f"Deleted {deleted} demo ride rows."))
 
         activity: dict[str, object] = {}
+        commute: dict[str, object] = {}
         if not options["accounts_only"]:
             activity = self._activity(
                 student_user=student_user,
@@ -147,6 +166,15 @@ class Command(BaseCommand):
                 admin_user=admin_user,
                 extra_students=extra_students,
             )
+            commute = self._commute(
+                password=password,
+                admin_user=admin_user,
+                david=driver_profile,
+                fees_month=options["fees_month"],
+            )
+            # Re-tally: the commute step books its own completed rides, and a
+            # summary taken before it would understate them.
+            activity = self._activity_summary()
 
         # Last, and on every path: a driver's standing must agree with the
         # ratings behind it. See `_reconcile_driver_performance`.
@@ -167,8 +195,75 @@ class Command(BaseCommand):
             geofence=geofence,
             extra_students=extra_students,
             activity=activity,
+            commute=commute,
             accounts_only=options["accounts_only"],
         )
+
+    # ----------------------------------------------------------------- commute
+
+    def _resolve_fees_month(self, raw: str | None) -> tuple[int, int]:
+        """Which month the statements treat as "this month".
+
+        The clock is read **here**, once, and never again — `commute.fees` and
+        `commute.calendar` are pure by design and must stay that way. This is
+        the same posture `StudentCurrentFeeView` already takes: the edge may
+        read a clock so that "current" means something, the engine may not.
+
+        `--fees-month` pins it, which is what lets a test assert that two runs
+        produce byte-identical statements.
+        """
+        if raw is None:
+            from django.utils import timezone
+
+            today = timezone.localdate()
+            return today.year, today.month
+        try:
+            year, month = raw.split("-")
+            year, month = int(year), int(month)
+        except ValueError as error:
+            raise CommandError(f"--fees-month must look like 2026-09, not {raw!r}.") from error
+        if not 1 <= month <= 12:
+            raise CommandError(f"--fees-month has no month {month}.")
+        return year, month
+
+    def _commute(self, *, password, admin_user, david, fees_month) -> dict[str, object]:
+        """The commute roster, the rosters' ratings, and three months of fees.
+
+        Every step delegates: `assignment.recompute` decides the rosters,
+        `ratings.submit_rating` writes the ratings and their aggregates, and
+        `billing.recompute_month` computes and stores the statements. This
+        method only decides *when* they run and reports what they produced.
+        """
+        from commute.models import CabAssignment, MonthlyFeeStatement, StudentAssignment
+
+        year, month = self._resolve_fees_month(fees_month)
+
+        commute_demo.seed_students(password=password, upsert_user=self._upsert_user)
+        cab_drivers = commute_demo.seed_fleet(
+            password=password, upsert_user=self._upsert_user, admin_user=admin_user
+        )
+        commute_demo.seed_calendar(year=year, month=month)
+
+        roster = commute_demo.build_roster(actor=admin_user)
+        ratings_written = commute_demo.seed_ratings(cab_drivers=cab_drivers, david=david)
+        commute_demo.seed_fees(year=year, month=month)
+
+        reduced = MonthlyFeeStatement.objects.exclude(reduction_reason="").count()
+        return {
+            "students_considered": roster.students_considered,
+            "students_assigned": roster.students_assigned,
+            "clusters": roster.clusters_created,
+            "cabs": CabAssignment.objects.filter(is_active=True).count(),
+            "seats": StudentAssignment.objects.filter(is_active=True).count(),
+            "unassigned": roster.unassigned,
+            "widest_km": max(
+                (row["diameter_km"] for row in roster.assignment_summary), default="0.00"
+            ),
+            "ratings": ratings_written,
+            "statements": MonthlyFeeStatement.objects.count(),
+            "statements_reduced": reduced,
+            "fees_month": f"{year:04d}-{month:02d}",
+        }
 
     def _reconcile_driver_performance(self) -> int:
         """Make every driver's standing agree with the ratings behind it.
@@ -205,6 +300,11 @@ class Command(BaseCommand):
     #: The accounts a documented demo needs. `--reset` removes every other user,
     #: because the verification scripts register throwaway drivers on each run and
     #: six mystery names in the review queue make the demo harder to read.
+    #:
+    #: The commute roster is part of that list, not an exception to it: an
+    #: account missing from here is deleted by the next `--reset`, so the forty
+    #: students and six cab drivers `commute.demo` introduces would be wiped the
+    #: moment they were seeded.
     DEMO_PHONES = (
         DEMO_STUDENT_PHONE,
         DEMO_STUDENT_2_PHONE,
@@ -214,6 +314,7 @@ class Command(BaseCommand):
         DEMO_REJECTED_DRIVER_PHONE,
         DEMO_ADMIN_PHONE,
         DEMO_GUARDIAN_PHONE,
+        *commute_demo.demo_phones(),
     )
 
     def _clear_pending_driver_review(self) -> None:
@@ -265,11 +366,6 @@ class Command(BaseCommand):
         vanish with the account behind it — which means all of them must go
         before the accounts do. Deleting a user otherwise cascades
         User -> DriverProfile -> Vehicle straight into a ProtectedError.
-
-        These tables are empty until the demo dataset is extended, so today
-        every count below is zero. They are wiped anyway because the summary
-        line omits zero counts, so adding them now costs nothing visible and
-        keeps `--reset` correct from the first row that is written.
 
         What this deliberately does **not** clear is a driver's standing. The
         rating rows go with the rides that carry them, but `average_rating`,
@@ -840,6 +936,15 @@ class Command(BaseCommand):
         )
 
     def _vehicle(self, driver: DriverProfile) -> Vehicle:
+        """David Kumar's own car — a single-ride vehicle, **not** a commute cab.
+
+        `is_cab` and `seat_capacity` are converged rather than left to
+        `defaults`, which only apply on creation. A four-seat Dzire that had
+        been flagged into the shared fleet by an experiment would otherwise stay
+        there through every reset, quietly adding a seventh cab to a six-cab
+        roster and seating the student the demonstration means to leave
+        unassigned.
+        """
         vehicle, _ = Vehicle.objects.get_or_create(
             registration_number="RJ14-CA-2026",
             defaults={
@@ -852,6 +957,10 @@ class Command(BaseCommand):
                 "is_active": True,
             },
         )
+        if vehicle.is_cab or vehicle.seat_capacity != 4:
+            vehicle.is_cab = False
+            vehicle.seat_capacity = 4
+            vehicle.save(update_fields=["is_cab", "seat_capacity", "updated_at"])
         return vehicle
 
     def _geofence(self) -> Geofence:
@@ -904,6 +1013,16 @@ class Command(BaseCommand):
             + ctx["guardian_user"].phone
             + f"  Meera Sharma — {ctx['guardian_link'].relationship}, authorised"
         )
+        commute = ctx["commute"]
+        if commute:
+            # The forty-odd commute students are counted, not listed: a wall of
+            # names would bury the six accounts a presenter actually signs in as.
+            out.write(
+                f"  + {commute['students_considered'] - 3} more students and "
+                f"{len(commute_demo.CAB_DRIVERS)} cab drivers "
+                "(see docs/MENTOR_DEMO.md)"
+            )
+
         out.write(f"\n  Password for every account: {ctx['password']}")
         out.write(f"  Vehicle:  {ctx['vehicle'].registration_number}")
         out.write(f"  Geofence: {ctx['geofence'].name}")
@@ -930,6 +1049,31 @@ class Command(BaseCommand):
             out.write(f"  Open SOS:      {activity['open_sos']}")
             out.write(f"  Complaints:    {activity['complaints']}")
             out.write(f"  Notifications: {activity['notifications']}")
+
+        if commute:
+            reasons = sorted({row["reason"] for row in commute["unassigned"]})
+            out.write("\n  COMMUTE")
+            # `clusters` counts the groups that were *given a cab*. A group with
+            # nobody to drive it is not stored, so it is reported on the
+            # unassigned line rather than counted here as if it were running.
+            out.write(
+                f"  Roster:        {commute['clusters']} pickup groups on the road, "
+                f"{commute['cabs']} cabs, {commute['seats']} seats filled"
+            )
+            out.write(
+                f"  Widest group:  {commute['widest_km']} km across "
+                f"(limit {settings.STCL_CLUSTER_MAX_PAIRWISE_KM} km)"
+            )
+            out.write(
+                f"  Unassigned:    {len(commute['unassigned'])} "
+                f"({', '.join(reasons) or 'none'})"
+            )
+            out.write(f"  Ratings:       {commute['ratings']} on completed rides")
+            out.write(
+                f"  Fee statements:{commute['statements']:>4}, "
+                f"{commute['statements_reduced']} reduced "
+                f"(current month {commute['fees_month']})"
+            )
 
         out.write("\n  NEXT")
         out.write("  make backend    # http://127.0.0.1:8000")
