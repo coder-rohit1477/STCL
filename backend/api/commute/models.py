@@ -485,6 +485,20 @@ class MonthlyFeeStatement(TimeStampedModel):
         """Derived from the payments, so it can never disagree with them."""
         return self.payments.filter(state=domain.PAYMENT_PAID).exists()
 
+    @property
+    def is_locked(self) -> bool:
+        """Whether recomputing may still change this statement.
+
+        A statement with a settled payment is a financial record and is frozen:
+        recomputation reports a discrepancy rather than quietly rewriting what
+        somebody has already paid.
+
+        A refund unlocks it again, because a refunded bill is one that is owed
+        once more — and that follows from the definition rather than being a
+        separate flag that could drift out of step with the payments.
+        """
+        return self.is_paid
+
 
 class FeePayment(TimeStampedModel):
     """A transaction settling a monthly fee statement.
@@ -542,6 +556,19 @@ class FeePayment(TimeStampedModel):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(amount__gt=0), name="fee_payment_amount_positive"
+            ),
+            # A statement can be settled once. Retries, abandonments and
+            # rejections accumulate freely — only PAID is exclusive, so this is
+            # a partial unique index rather than a plain one. Enforced by the
+            # database rather than by a service check, because two concurrent
+            # verifications are exactly the case a service check would miss.
+            #
+            # A refund moves the row out of PAID and frees the slot, which is
+            # the behaviour a reopened bill needs.
+            models.UniqueConstraint(
+                fields=["statement"],
+                condition=models.Q(state=domain.PAYMENT_PAID),
+                name="one_paid_payment_per_statement",
             ),
         ]
         indexes = [

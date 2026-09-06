@@ -101,6 +101,15 @@ class StudentProfile(TimeStampedModel):
     base_monthly_fee = models.DecimalField(
         max_digits=8, decimal_places=2, null=True, blank=True
     )
+    #: Which days this student commutes, e.g. ["MON","TUE",...]. Values come from
+    #: the shared contract's weekday list. An **empty list** means "use the
+    #: institution default", mirroring how a null `base_monthly_fee` defers to
+    #: the configured fee — one convention for "not set for this student".
+    #:
+    #: The monthly fee's absence rules are counted in *scheduled commute days*,
+    #: so this is what decides whether a week away is one week of commuting or
+    #: two.
+    commute_weekdays = models.JSONField(default=list, blank=True)
     verification_state = models.CharField(
         max_length=16,
         choices=domain.VERIFICATION_STATE_CHOICES,

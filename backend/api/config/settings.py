@@ -217,6 +217,34 @@ STCL_PICKUP_LANDMARKS: list[dict] = []
 
 STCL_CLUSTER_ALGORITHM_VERSION = "v1"
 
+# ---------------------------------------------------------------- monthly fee
+# The commute fee is a **monthly** charge for a seat being available, not a
+# tally of rides. That is why a few days off changes nothing, and why only a
+# genuinely extended absence or a college-wide shutdown moves the figure.
+
+#: What a student owes for a full month before any reduction. A student may
+#: carry their own `base_monthly_fee`, which wins. Never derived from distance.
+STCL_BASE_MONTHLY_FEE = Decimal(env("STCL_BASE_MONTHLY_FEE", "4000.00"))
+
+#: Which days a student commutes when their profile does not say. Absence is
+#: measured in these days, so this decides whether a week away counts as five
+#: missed days or seven.
+STCL_COMMUTE_WEEKDAYS = env_list("STCL_COMMUTE_WEEKDAYS", "MON,TUE,WED,THU,FRI")
+
+#: Longest personal absence, in scheduled commute days, that still leaves the
+#: fee untouched. More than this halves it.
+STCL_FEE_EXTENDED_ABSENCE_DAYS = int(env("STCL_FEE_EXTENDED_ABSENCE_DAYS", "7"))
+
+#: College shutdown, in calendar days within the month, beyond which the fee is
+#: halved. Calendar days rather than commute days: a shutdown is a property of
+#: the institution and must give every student the same answer.
+STCL_FEE_COLLEGE_HOLIDAY_DAYS = int(env("STCL_FEE_COLLEGE_HOLIDAY_DAYS", "14"))
+
+#: Whether a student with no cab seat is billed. Off by default: a fee is for a
+#: service being provided, and the system should not charge a student it could
+#: not seat.
+STCL_BILL_UNASSIGNED_STUDENTS = env_bool("STCL_BILL_UNASSIGNED_STUDENTS", False)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
