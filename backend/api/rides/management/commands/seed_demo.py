@@ -148,6 +148,10 @@ class Command(BaseCommand):
                 extra_students=extra_students,
             )
 
+        # Last, and on every path: a driver's standing must agree with the
+        # ratings behind it. See `_reconcile_driver_performance`.
+        self._reconcile_driver_performance()
+
         self._report(
             password=password,
             student_user=student_user,
@@ -165,6 +169,36 @@ class Command(BaseCommand):
             activity=activity,
             accounts_only=options["accounts_only"],
         )
+
+    def _reconcile_driver_performance(self) -> int:
+        """Make every driver's standing agree with the ratings behind it.
+
+        `_wipe_activity` deletes rides, which cascades their ratings away, but a
+        driver's `average_rating`, `ratings_count`, category averages and
+        `performance_points` are columns on the profile and survived that. A
+        reset therefore used to leave a driver claiming a rating that no longer
+        existed — `ratings_count: 1` beside a score distribution of all zeros, on
+        the one screen the driver demonstration opens.
+
+        The fix is to ask the production service, not to write the columns here.
+        `recompute_driver_performance` rebuilds each figure from the `Rating`
+        rows that actually exist, and with none it produces exactly the unrated
+        representation the API contract requires: `average_rating` null, every
+        category null, `ratings_count` and `performance_points` zero. Unrated is
+        not badly rated, and this is the one place that could quietly make it
+        look like it was.
+
+        It runs on **every** path, not just `--reset`, and it runs **last** —
+        after rides and ratings are seeded — so `completed_rides_count` is right
+        too. Recomputing from scratch is idempotent by design, so a plain
+        re-run costs a handful of queries and changes nothing.
+        """
+        from engagement import ratings
+
+        drivers = list(DriverProfile.objects.select_related("user"))
+        for driver in drivers:
+            ratings.recompute_driver_performance(driver)
+        return len(drivers)
 
     # ------------------------------------------------------------------- reset
 
@@ -236,6 +270,13 @@ class Command(BaseCommand):
         every count below is zero. They are wiped anyway because the summary
         line omits zero counts, so adding them now costs nothing visible and
         keeps `--reset` correct from the first row that is written.
+
+        What this deliberately does **not** clear is a driver's standing. The
+        rating rows go with the rides that carry them, but `average_rating`,
+        `ratings_count`, the category averages and `performance_points` are
+        columns on the profile, and deleting a row cannot reach them. They are
+        reconciled at the end of the run instead, by the production service —
+        see `_reconcile_driver_performance`.
 
         Only reachable in demo mode: `handle` refuses to run otherwise.
         """

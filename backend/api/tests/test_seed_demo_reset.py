@@ -294,3 +294,120 @@ def test_reset_clears_commute_rows_and_their_protected_parents(seeded, db):
         assert model.objects.count() == 0, f"{model.__name__} survived --reset"
     assert not user_model.objects.filter(phone="+919000009999").exists()
     assert _profile().verification_state == domain.VERIFICATION_PENDING
+
+
+# ------------------------------------------------- driver standing after reset
+#
+# The second demo blocker. `_wipe_activity` deletes rides, which cascades their
+# ratings away, but `average_rating`, `ratings_count`, the four category
+# averages and `performance_points` are columns on `DriverProfile` that no
+# delete can reach. A reset therefore left a driver claiming a rating that no
+# longer existed — `ratings_count: 1` beside a score distribution of all zeros,
+# on the one screen the driver demonstration opens.
+
+
+def _drivers():
+    from accounts.models import DriverProfile
+
+    return list(DriverProfile.objects.select_related("user"))
+
+
+def test_every_driver_standing_agrees_with_the_ratings_behind_it(seeded):
+    """No driver may claim a rating the database cannot show."""
+    from engagement.models import Rating
+
+    for driver in _drivers():
+        ratings = Rating.objects.filter(rated_user=driver.user)
+        assert driver.ratings_count == ratings.count(), (
+            f"{driver.user.full_name} claims {driver.ratings_count} ratings, "
+            f"the database holds {ratings.count()}"
+        )
+        if not ratings.exists():
+            assert driver.average_rating is None
+        else:
+            assert driver.average_rating is not None
+
+
+def test_the_seeded_totals_add_up(seeded):
+    """Every rating belongs to exactly one driver's count."""
+    from engagement.models import Rating
+
+    assert sum(driver.ratings_count for driver in _drivers()) == Rating.objects.count()
+
+
+def test_an_unrated_driver_carries_the_unrated_representation(seeded):
+    """Unrated is not badly rated, and must never be shown as zero stars.
+
+    `average_rating` and every category stay **null**; only `ratings_count` and
+    `performance_points` are zero, because those columns cannot be null. The
+    pair is what makes the state unambiguous to a client.
+    """
+    unrated = [driver for driver in _drivers() if driver.ratings_count == 0]
+    assert unrated, "the fixture must leave at least one driver unrated"
+
+    for driver in unrated:
+        assert driver.average_rating is None
+        assert driver.punctuality_avg is None
+        assert driver.behaviour_avg is None
+        assert driver.safety_avg is None
+        assert driver.driving_avg is None
+        assert driver.performance_points == 0
+
+
+def test_reset_clears_a_standing_whose_ratings_are_gone(seeded, django_user_model):
+    """The regression itself.
+
+    Rate a ride, confirm the standing moved, then reset. The rides go, their
+    ratings go with them, and the profile must follow — not keep pointing at
+    ratings that no longer exist.
+
+    Without `_reconcile_driver_performance` this fails on the first assertion
+    after the reset, exactly as the shipped dataset did.
+    """
+    from accounts.models import DriverProfile
+    from engagement import ratings as rating_service
+    from engagement.models import Rating
+    from rides.models import Ride
+
+    driver = DriverProfile.objects.get(user__phone=VERIFIED_DRIVER_PHONE)
+    ride = Ride.objects.filter(driver=driver, state=domain.RIDE_COMPLETED).first()
+    assert ride is not None
+
+    # Clear the seeded ratings for this ride so there is a clean one to submit.
+    Rating.objects.filter(ride=ride).delete()
+    rating_service.recompute_driver_performance(driver)
+
+    rating_service.submit_rating(
+        student=ride.student,
+        rater=ride.student.user,
+        public_id=ride.public_id,
+        score=1,
+        punctuality=1,
+    )
+    driver.refresh_from_db()
+    assert driver.ratings_count >= 1
+
+    _seed("--reset")
+
+    driver = DriverProfile.objects.get(user__phone=VERIFIED_DRIVER_PHONE)
+    assert driver.ratings_count == Rating.objects.filter(rated_user=driver.user).count()
+    assert driver.performance_points == rating_service.points_for(driver.average_rating)
+
+
+def test_accounts_only_also_reconciles_standings(seeded):
+    """The reconciliation is not conditional on a full seed.
+
+    `--accounts-only` wipes the activity and seeds none back, so every driver
+    must come out unrated rather than carrying a figure from the run before.
+    """
+    from accounts.models import DriverProfile
+    from engagement.models import Rating
+
+    _seed("--reset", "--accounts-only")
+
+    assert Rating.objects.count() == 0
+    for driver in DriverProfile.objects.all():
+        assert driver.ratings_count == 0
+        assert driver.average_rating is None
+        assert driver.performance_points == 0
+        assert driver.completed_rides_count == 0
