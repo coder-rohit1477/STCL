@@ -6,7 +6,7 @@
  * build instead of silently mismatching at runtime.
  */
 
-import { apiGet, apiPost, type AdminUser } from "./client";
+import { apiGet, apiPost, type SessionUser } from "./client";
 import type {
   ComplaintState,
   PaymentMethod,
@@ -22,7 +22,7 @@ import type {
 export interface AdminSession {
   access: string;
   refresh: string;
-  user: AdminUser;
+  user: SessionUser;
 }
 
 /** Phone + password. The backend refuses a non-admin before issuing anything.

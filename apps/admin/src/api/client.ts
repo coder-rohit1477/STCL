@@ -88,7 +88,13 @@ function write(key: string, value: string | null): void {
   }
 }
 
-export interface AdminUser {
+/** The signed-in user, whatever their role.
+ *
+ * Exactly the payload `GET /auth/me/` returns, which is also exactly the object
+ * `/admin/login/` nests under `user` — so one shape serves both sign-in paths
+ * and the stored session needs no variant.
+ */
+export interface SessionUser {
   public_id: string;
   phone: string;
   email: string;
@@ -101,11 +107,11 @@ export interface AdminUser {
 export const getAccessToken = () => read(ACCESS_TOKEN_KEY);
 export const setAccessToken = (token: string | null) => write(ACCESS_TOKEN_KEY, token);
 
-export function getStoredUser(): AdminUser | null {
+export function getStoredUser(): SessionUser | null {
   const raw = read(USER_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as AdminUser;
+    return JSON.parse(raw) as SessionUser;
   } catch {
     return null;
   }
@@ -114,7 +120,7 @@ export function getStoredUser(): AdminUser | null {
 export function storeSession(session: {
   access: string;
   refresh: string;
-  user: AdminUser;
+  user: SessionUser;
 }): void {
   write(ACCESS_TOKEN_KEY, session.access);
   write(REFRESH_TOKEN_KEY, session.refresh);
@@ -225,3 +231,24 @@ export interface HealthResponse {
 }
 
 export const fetchHealth = () => apiRequest<HealthResponse>("/health/");
+
+/** Who the current token belongs to, including the role that picks a shell.
+ *
+ * `/auth/token/` returns only the token pair, so this is the second half of
+ * signing in. It is also the backend telling us the role rather than the panel
+ * inferring one, which is the only source that can be trusted.
+ */
+export const fetchMe = () => apiRequest<SessionUser>("/auth/me/");
+
+/** Exchange credentials for a token pair. Public, and role-agnostic.
+ *
+ * Deliberately not `/admin/login/`: that endpoint refuses a non-admin before
+ * issuing anything, so a student could never sign in through it. Nothing is
+ * lost by using this one — every admin endpoint is gated by `IsAdminRole` on
+ * the server, whichever endpoint minted the token.
+ */
+export const obtainTokens = (phone: string, password: string) =>
+  apiRequest<{ access: string; refresh: string }>("/auth/token/", {
+    method: "POST",
+    body: JSON.stringify({ phone: phone.trim(), password }),
+  });

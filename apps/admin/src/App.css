@@ -886,3 +886,102 @@ td a {
   border-radius: var(--radius);
   font-size: 0.86rem;
 }
+
+/* ------------------------------------------------------- student portal theme
+ *
+ * Red and beige, scoped to `.student-shell` rather than `:root`. The admin
+ * panel keeps the palette it has always had: redefining a token here changes
+ * only what is inside the student shell, so no admin screen moves a pixel.
+ * The full-product retheme is a later phase; this is the student portal's own
+ * identity, contained.
+ */
+
+.student-shell {
+  --bg: #faf6f0;
+  --surface: #fffdfa;
+  --surface-2: #f4ece1;
+  --fg: #2b1f1a;
+  --muted: #7a675c;
+  --line: #e7dbcb;
+  --accent: #b3261e;
+  --accent-soft: #fbe9e7;
+  --ok: #1b6b45;
+  --ok-soft: #e6f2ec;
+  --warn: #9a5b12;
+  --warn-soft: #fbeedd;
+  --error: #a52218;
+  --error-soft: #fbe9e7;
+  --chip: #f0e5d8;
+
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100vh;
+}
+
+@media (prefers-color-scheme: dark) {
+  .student-shell {
+    --bg: #17120f;
+    --surface: #211a16;
+    --surface-2: #2b221c;
+    --fg: #f2e8de;
+    --muted: #ab9a8c;
+    --line: #382c25;
+    --accent: #ff8a80;
+    --accent-soft: #38201d;
+    --ok: #6fce9f;
+    --ok-soft: #16281f;
+    --warn: #e2a463;
+    --warn-soft: #2b2013;
+    --error: #f28b82;
+    --error-soft: #331917;
+    --chip: #2b221c;
+  }
+}
+
+/* A statement reads as one document: the month and the money at the top, the
+   reasoning beneath it. */
+
+.statement {
+  margin-bottom: 1.25rem;
+}
+
+.statement-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.statement-head h3 {
+  margin: 0;
+}
+
+.statement-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.statement-payable {
+  font-size: 1.6rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.statement h4 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 40rem) {
+  .statement-amount {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

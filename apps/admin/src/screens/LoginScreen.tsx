@@ -1,8 +1,9 @@
-/** Admin sign-in.
+/** Sign-in, for whichever role is signing in.
  *
- * Replaces the Phase 3 token-paste box. The backend refuses a non-admin before
- * issuing a token at all, so a student's credentials never produce a session
- * that this screen would then have to hide things from.
+ * One form for admins and students alike. The role is not asked for and not
+ * guessed: the credentials buy a token, `/auth/me/` says who it belongs to, and
+ * the shell follows that answer. Choosing the wrong "I am a..." button is
+ * therefore not a mistake a student can make.
  */
 
 import { useState } from "react";
@@ -21,8 +22,8 @@ export function LoginScreen() {
   return (
     <main className="signin">
       <form onSubmit={submit} className="signin-card">
-        <h1>STCL Admin</h1>
-        <p className="muted">Student Commute and Logistics — control panel</p>
+        <h1>STCL</h1>
+        <p className="muted">Student Commute and Logistics</p>
 
         <label htmlFor="phone">Phone number</label>
         <input
@@ -32,7 +33,7 @@ export function LoginScreen() {
           autoComplete="username"
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
-          placeholder="+919000000303"
+          placeholder="+919000000101"
           required
         />
 

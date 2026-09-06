@@ -5,10 +5,10 @@
  */
 
 import { createContext, useContext } from "react";
-import type { AdminUser } from "../api/client";
+import type { SessionUser } from "../api/client";
 
 export interface SessionValue {
-  user: AdminUser | null;
+  user: SessionUser | null;
   isSignedIn: boolean;
   busy: boolean;
   error: string | null;

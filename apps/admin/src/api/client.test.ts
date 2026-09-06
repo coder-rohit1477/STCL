@@ -15,10 +15,10 @@ import {
   NetworkError,
   setSessionExpiredHandler,
   storeSession,
-  type AdminUser,
+  type SessionUser,
 } from "./client";
 
-const ADMIN: AdminUser = {
+const ADMIN: SessionUser = {
   public_id: "aaaaaaaa-0000-0000-0000-000000000000",
   phone: "+919000000303",
   email: "",

@@ -1,7 +1,14 @@
 /** The hash router. Small enough to hand-roll, so worth testing properly. */
 
 import { describe, expect, it } from "vitest";
-import { hrefFor, parseHash, ROUTE_TITLES, ROUTES } from "./router";
+import {
+  ADMIN_ROUTES,
+  hrefFor,
+  parseHash,
+  ROUTE_TITLES,
+  ROUTES,
+  STUDENT_ROUTES,
+} from "./router";
 
 describe("parseHash", () => {
   it("reads a plain route", () => {
@@ -49,7 +56,7 @@ describe("hrefFor", () => {
 
 describe("the panel's screens", () => {
   it("covers exactly the seven sections plus read-only payments", () => {
-    expect([...ROUTES]).toEqual([
+    expect([...ADMIN_ROUTES]).toEqual([
       "dashboard",
       "verification",
       "students",
@@ -59,6 +66,21 @@ describe("the panel's screens", () => {
       "complaints",
       "payments",
     ]);
+  });
+
+  it("gives the student their own four sections", () => {
+    expect([...STUDENT_ROUTES]).toEqual(["home", "commute", "fees", "profile"]);
+  });
+
+  it("keeps the two role route sets disjoint", () => {
+    const shared = ADMIN_ROUTES.filter((route) =>
+      (STUDENT_ROUTES as readonly string[]).includes(route),
+    );
+    expect(shared).toEqual([]);
+  });
+
+  it("exposes every route across both roles", () => {
+    expect([...ROUTES]).toEqual([...ADMIN_ROUTES, ...STUDENT_ROUTES]);
   });
 
   it("gives every route a title, so the top bar can never be blank", () => {

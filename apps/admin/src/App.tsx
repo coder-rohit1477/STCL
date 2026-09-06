@@ -1,7 +1,9 @@
-/** The STCL admin panel shell.
+/** The STCL web application: an admin panel and a student portal, one build.
  *
- * Seven screens and one read-only extra, behind a sign-in. The shell owns the
- * navigation and the backend-status footer; every screen owns its own data.
+ * Which shell renders is decided by the role on `/auth/me/` — the backend's
+ * answer, not something this file infers. That choice is a routing decision and
+ * nothing more: a student who somehow reached an admin screen would still have
+ * every one of its calls refused, because authority lives in the API.
  *
  * Deliberately not here: any authorisation logic. A screen's buttons come from
  * what the backend allows, not from a role check in this file.
@@ -11,7 +13,7 @@ import { useEffect, useState } from "react";
 import { fetchHealth, type HealthResponse } from "./api/client";
 import { SessionProvider } from "./auth/session";
 import { useSession } from "./auth/sessionContext";
-import { hrefFor, ROUTE_TITLES, ROUTES, useRoute, type Route } from "./router";
+import { ADMIN_ROUTES, hrefFor, ROUTE_TITLES, useAdminRoute, type Route } from "./router";
 import { ComplaintsScreen } from "./screens/ComplaintsScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DriversScreen } from "./screens/DriversScreen";
@@ -20,6 +22,7 @@ import { PaymentsScreen } from "./screens/PaymentsScreen";
 import { RidesScreen } from "./screens/RidesScreen";
 import { SosScreen } from "./screens/SosScreen";
 import { StudentsScreen } from "./screens/StudentsScreen";
+import { StudentShell } from "./screens/student/StudentShell";
 import { VerificationScreen } from "./screens/VerificationScreen";
 import "./App.css";
 
@@ -32,14 +35,41 @@ export default function App() {
 }
 
 function Panel() {
-  const { isSignedIn } = useSession();
+  const { isSignedIn, user } = useSession();
   if (!isSignedIn) return <LoginScreen />;
-  return <Shell />;
+
+  switch (user?.role) {
+    case "ADMIN":
+      return <AdminShell />;
+    case "STUDENT":
+      return <StudentShell />;
+    default:
+      return <NoWebPortalNotice />;
+  }
 }
 
-function Shell() {
+/** Drivers and guardians use the mobile app; there is no web experience yet. */
+function NoWebPortalNotice() {
   const { user, signOut } = useSession();
-  const { route, id } = useRoute();
+  return (
+    <main className="signin">
+      <div className="signin-card">
+        <h1>STCL</h1>
+        <p className="muted">
+          There is no web portal for {user?.role?.toLowerCase() ?? "this"} accounts yet. Please use
+          the STCL mobile app.
+        </p>
+        <button type="button" className="secondary" onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function AdminShell() {
+  const { user, signOut } = useSession();
+  const { route, id } = useAdminRoute();
 
   return (
     <div className="layout">
@@ -59,7 +89,7 @@ function Shell() {
         </div>
 
         <div className="screen">
-          <Screen route={route} id={id} />
+          <AdminScreen route={route} id={id} />
         </div>
 
         <BackendStatus />
@@ -68,7 +98,7 @@ function Shell() {
   );
 }
 
-function Screen({ route, id }: { route: Route; id: string | null }) {
+function AdminScreen({ route, id }: { route: Route; id: string | null }) {
   switch (route) {
     case "dashboard":
       return <DashboardScreen />;
@@ -86,11 +116,13 @@ function Screen({ route, id }: { route: Route; id: string | null }) {
       return <ComplaintsScreen />;
     case "payments":
       return <PaymentsScreen />;
+    default:
+      return <DashboardScreen />;
   }
 }
 
 /** Payments sits below a divider: it is a read-only extra, not a core screen. */
-const CORE_ROUTES = ROUTES.filter((route) => route !== "payments");
+const CORE_ROUTES = ADMIN_ROUTES.filter((route) => route !== "payments");
 
 function Sidebar({ active }: { active: Route }) {
   return (
