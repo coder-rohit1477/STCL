@@ -1,4 +1,4 @@
-# Mentor demo — 8 minutes
+# Mentor demo — 10 minutes
 
 A narrated running order for STCL. Every screen already has data, so **nothing is
 created by hand during the presentation**.
@@ -27,6 +27,21 @@ curl -s http://127.0.0.1:8000/api/v1/health/ | grep 0.2.0 && echo OK
 1. Admin panel, signed in as `+919000000303` / `demo-pass-1234`, on **Dashboard**
 2. A second browser window or terminal for the student/driver API calls
 3. This file
+
+The dataset `make demo-reset` builds is **46 students and 9 drivers**. The six
+accounts below are the ones you sign in as; the rest populate the registers, the
+cab rosters and the fee ledger.
+
+| Role | Phone | Used in |
+|---|---|---|
+| Student | `+919000000101` Sarah Sharma | §2–9, and §11 (her cab and fees) |
+| Driver | `+919000000202` David Kumar | §3–5, §9 |
+| Guardian | `+919000000404` Meera Sharma | §6 |
+| Admin | `+919000000303` Asha Menon | §10, §11 |
+| Cab driver, rated | `+919000030004` Deepak Yadav | §11 |
+| Cab driver, unrated | `+919000030005` Anita Sharma | §11 |
+
+Every password is `demo-pass-1234`.
 
 > If the Flutter app cannot run on your machine (no Android SDK / Xcode / Chrome
 > — see `DEMO.md` §9), do the student and driver steps with the `curl` blocks
@@ -326,16 +341,157 @@ Finally, Panel → **Rides** → open the in-progress ride.
 
 ---
 
+## 11 · The monthly commute: grouping, cabs and fees (2 minutes)
+
+This is the part the ride demo does not show: STCL is not only a taxi app. Forty
+students are grouped into shared cabs by where they live, and each is billed
+monthly for the seat.
+
+### The grouping rule
+
+```bash
+cd backend/api && ./.venv/bin/python manage.py recompute_clusters --dry-run
+```
+
+```
+RJ14-PA-3005  Bhankrota       9/10 seats  1.49 km across
+RJ14-PA-3004  Vaishali Nagar   8/8 seats  1.49 km across
+RJ14-PA-3002  Malviya Nagar    7/7 seats  1.49 km across
+RJ14-PA-3003  Mansarovar       7/7 seats  4.16 km across
+RJ14-PA-3006  Amer Road       7/12 seats  1.49 km across
+RJ14-PA-3001  Jamdoli          6/6 seats  1.39 km across
+
+Unassigned:
+   MUJ2427020042  Vivek Choudhary  — NO_VEHICLE_WITH_SUFFICIENT_CAPACITY
+   MUJ2427020043  Sneha Pandey     — NO_COORDINATES
+```
+
+> "Six pickup groups, six cabs, forty-four students seated. The rule is that
+> **every pair** of students in a cab must be within 6 km of each other — not
+> that they sit within 6 km of some centre.
+>
+> That distinction is the whole reason this is complete-linkage clustering.
+> Three students strung along a 7 km road all sit within 3.5 km of their
+> midpoint, so a centre-based rule would put them in one cab and give the first
+> and last a 7 km detour from each other. Look at Mansarovar: **4.16 km across**,
+> and it is allowed. Add one more student at the far end and the group splits
+> rather than stretching.
+>
+> Look at the seats, too. The nine-student group took the **ten**-seater, not the
+> idle twelve — each group is offered the smallest cab that fits, so the big
+> vehicles stay free for the groups that need them.
+>
+> And nobody is forced anywhere. Two students end the run without a seat, each
+> with a reason: one lives in Chomu, 25 km from anyone else, and by the time his
+> group of one is offered a cab there is none left. The other's address was never
+> geocoded. Breaking the distance rule or overfilling a cab to avoid those two
+> lines is exactly the failure this design exists to prevent."
+
+The seeder proves it rather than asserting it — it runs `assignment.verify()`
+after writing and refuses to finish if any invariant is broken.
+
+### The student's side
+
+Panel → sign out → sign in as **`+919000000101`** (Sarah Sharma), the same
+account from §2. → **My commute**.
+
+> "Her group is **Vaishali Nagar**, her driver is Deepak Yadav, the plate she
+> looks for at the kerb is RJ14-PA-3004, and she is **stop 7 of 8** on the
+> morning run. What she does **not** get is the other seven students — she sees
+> `8 / 8 seats taken` as a number. Who they are is their business, and there is
+> no field on that endpoint that could name them."
+
+→ **Monthly fees**.
+
+> "Three months, and each one shows a different rule.
+>
+> **July** — half price, `COLLEGE_HOLIDAY`. The college was shut for twenty days,
+> over the fourteen-day threshold.
+>
+> **August** — half price again, but `EXTENDED_ABSENCE`: she was away for twelve
+> consecutive scheduled commute days, past the seven-day personal allowance.
+>
+> **September** — the full ₹4,000."
+
+Open August's breakdown.
+
+> "Every rule the engine evaluated, whether it fired, and why — in words. Note
+> the first one, `PERSONAL_SHORT_HOLIDAY`. For Priya Nair it *fires* and reduces
+> nothing: 'the longest absence was 3 commute days, within the 7-day personal
+> allowance, so the fee is unchanged.' A short holiday not reducing the fee is
+> something the system **states**, not something you infer from silence.
+>
+> And when two rules fire together the system takes the **larger** rate, never
+> the sum — so a reduction can never exceed half, and a bill can never reach
+> zero.
+>
+> This screen recomputes nothing. Every number was calculated once, stored with
+> its reasoning, and is being read back. If the engine changed tomorrow, this
+> statement would still say what she was actually charged."
+
+### The driver's side — API only
+
+There is **no driver screen for this**. The four endpoints exist and are tested;
+no client consumes them.
+
+```bash
+D=$(curl -s -X POST $API/auth/token/ -H 'Content-Type: application/json' \
+  -d '{"phone":"+919000030004","password":"demo-pass-1234"}' | jq -r .access)
+curl -s $API/driver/roster/ -H "Authorization: Bearer $D" | jq '.[0]'
+curl -s $API/driver/performance/ -H "Authorization: Bearer $D" | jq '{average_rating, ratings_count, performance_points, categories}'
+```
+
+> "Deepak Yadav's roster: name, university id, pickup address, stop order. No
+> student phone number and no coordinates — a roster's pickup point *is* a
+> student's home, and a driver needs the address to drive to, not a map pin on
+> where they sleep.
+>
+> His standing: 3.67 stars, 73 points. And look at the categories — punctuality
+> and behaviour have averages, `safety` and `driving_quality` are **null**. Nobody
+> rated him on those. Null, not zero: unrated is not the same as badly rated, and
+> showing a zero there would be a lie about him."
+
+Then a driver nobody has rated:
+
+```bash
+A=$(curl -s -X POST $API/auth/token/ -H 'Content-Type: application/json' \
+  -d '{"phone":"+919000030005","password":"demo-pass-1234"}' | jq -r .access)
+curl -s $API/driver/performance/ -H "Authorization: Bearer $A" | jq '{average_rating, ratings_count, performance_points}'
+```
+
+```json
+{"average_rating": null, "ratings_count": 0, "performance_points": 0}
+```
+
+> "Anita Sharma drives the busiest cab and has never been rated. `null` stars,
+> zero ratings — the pair is unambiguous. The two zeros are there only because
+> those columns cannot be null; the star rating, which can be, is."
+
+### What is not built here
+
+Say it plainly rather than being asked:
+
+> "Three gaps, deliberately not papered over. There is **no way to pay a fee
+> statement** — the engine computes what is owed and the portal shows it, but no
+> screen and no endpoint settles it, so every statement is unpaid. The **driver
+> commute API has no user interface**. And clusters, rosters and statements are
+> visible to an administrator only through the Django admin at
+> `/django-admin/`, not the React panel."
+
+
+---
+
 ## Closing (15 seconds)
 
-> "802 automated tests, plus four end-to-end scripts that drive the real HTTP API:
-> 358 checks in total. The admin panel is verified in a real browser across all
-> eight screens.
+> "1,609 automated tests — 1,300 backend, 131 in the panel, 178 in the Flutter
+> app — plus four end-to-end scripts that drive the real HTTP API. The admin panel
+> is verified in a real browser across all eight screens.
 >
 > What is **not** real: Google Maps and Razorpay have never been contacted — no
 > keys were available. Push, SMS and calls are not implemented; the rows are
-> written and marked undelivered. GPS is a server-side simulation. And there is no
-> APK, because this machine has no Android SDK.
+> written and marked undelivered. GPS is a server-side simulation. There is no
+> APK, because this machine has no Android SDK. A fee statement cannot be paid,
+> and the driver commute API has no screen.
 >
 > Everything else you have just seen came out of PostgreSQL."
 
@@ -349,5 +505,32 @@ Finally, Panel → **Rides** → open the in-progress ride.
 | Panel cannot reach the backend | check `make backend` is running and which port Vite used |
 | `/health/` shows `0.1.0` | an old server is running: `lsof -nP -iTCP:8000 -sTCP:LISTEN`, `kill <pid>` |
 | Student cannot book | they already have a ride in flight — `make demo-reset` |
+| **§9 payment says "no active plan covers this ride"** | known defect, see below — skip to §10, or run the demo after 05:30 IST |
+| Commute or fees screen is empty | `make demo-reset`, then check the run printed `44 seats filled` |
 
 Full table in [`DEMO.md`](DEMO.md) §13.
+
+---
+
+## Known defect: subscription cover, between midnight and 05:30 IST
+
+`Subscription.covers()` (`backend/api/payments/models.py:118`) compares a
+**locally-derived** date against a **UTC-derived** one:
+
+```python
+ride_date = ride.pickup_at.date()          # UTC date of an aware datetime
+...
+if not (self.period_start <= ride_date <= self.period_end)   # period_start is timezone.localdate()
+```
+
+Between 00:00 and 05:30 IST the two disagree by a day — `period_start` is already
+tomorrow by IST while `pickup_at.date()` is still today by UTC — so an active plan
+stops covering a ride booked minutes earlier and `POST /rides/<id>/pay/subscription/`
+answers *"No active plan covers this ride."*
+
+This is the TD-01 class of bug that `commute/calendar.py` was written to avoid,
+in a module that predates it. It affects §9 only, and only in that window.
+
+Rehearse and present outside 00:00–05:30 IST and the flow behaves normally. It is
+recorded here rather than worked around, and it is **not** fixed in the release
+preparation commits — it is production payment logic, outside their scope.
