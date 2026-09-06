@@ -241,6 +241,7 @@ class Command(BaseCommand):
         """
         from commute.models import (
             CabAssignment,
+            ClusteringRun,
             CollegeHoliday,
             FeePayment,
             MonthlyFeeStatement,
@@ -270,6 +271,7 @@ class Command(BaseCommand):
             "pickup clusters": PickupCluster.objects.all().delete()[0],
             "absences": StudentAbsence.objects.all().delete()[0],
             "college holidays": CollegeHoliday.objects.all().delete()[0],
+            "clustering runs": ClusteringRun.objects.all().delete()[0],
         }
         # Accounts last: rides referenced their students, and those are gone now.
         strays = User.objects.exclude(phone__in=self.DEMO_PHONES)

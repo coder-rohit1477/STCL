@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from decimal import Decimal
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -179,6 +180,42 @@ STCL_DEMO_MODE = env_bool("STCL_DEMO_MODE", True)
 # provider. A live key is refused outright — see payments/providers/__init__.py.
 # Set False in a test that needs to swap providers mid-run.
 PAYMENTS_PROVIDER_CACHE = env_bool("PAYMENTS_PROVIDER_CACHE", True)
+
+# ---------------------------------------------------------------- commute grouping
+# How students are grouped into shared cabs. These are business thresholds, so
+# they are configuration rather than constants buried in the algorithm — but the
+# demo defaults below are the agreed ones and should not be changed casually.
+
+#: Hard maximum distance between ANY two students sharing a cab. Complete
+#: linkage, not a centroid radius: three students spread along a 7 km line all
+#: sit within 3.5 km of their centre, and grouping them would be wrong.
+STCL_CLUSTER_MAX_PAIRWISE_KM = Decimal(env("STCL_CLUSTER_MAX_PAIRWISE_KM", "6.0"))
+
+#: Smallest group that may be given a cab. One, deliberately: no stakeholder
+#: rule requires two students per cab, and refusing to serve a student because
+#: nobody lives near them would be a rule invented by the implementation. A lone
+#: student is served only from capacity left over after every larger group, so
+#: this can never starve a full cab. Raise it to 2 for shared-cabs-only.
+STCL_CLUSTER_MIN_SIZE = int(env("STCL_CLUSTER_MIN_SIZE", "1"))
+
+#: Largest group that may be formed. Blank means "derive it from the fleet",
+#: which is the sensible default: a group larger than the biggest cab can never
+#: be served.
+_cluster_max_size = env("STCL_CLUSTER_MAX_SIZE", "").strip()
+STCL_CLUSTER_MAX_SIZE = int(_cluster_max_size) if _cluster_max_size else None
+
+#: The campus every pickup route ends at, and the point pickup ordering measures
+#: "furthest away" from. Matches the seeded campus geofence centre and the
+#: coordinates seed_demo already uses. Held here rather than read from the
+#: Geofence table so a pure calculation never depends on which row is active.
+STCL_CAMPUS_LATITUDE = Decimal(env("STCL_CAMPUS_LATITUDE", "26.843100"))
+STCL_CAMPUS_LONGITUDE = Decimal(env("STCL_CAMPUS_LONGITUDE", "75.565100"))
+
+#: Named localities used to label a cluster, nearest centre wins. Empty means
+#: clusters are numbered instead. Naming is cosmetic and never affects grouping.
+STCL_PICKUP_LANDMARKS: list[dict] = []
+
+STCL_CLUSTER_ALGORITHM_VERSION = "v1"
 
 LOGGING = {
     "version": 1,

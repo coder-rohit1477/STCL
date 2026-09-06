@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from commute.models import (
     CabAssignment,
+    ClusteringRun,
     CollegeHoliday,
     FeePayment,
     MonthlyFeeStatement,
@@ -63,3 +64,17 @@ class MonthlyFeeStatementAdmin(admin.ModelAdmin):
 class FeePaymentAdmin(admin.ModelAdmin):
     list_display = ("statement", "amount", "method", "state", "paid_at")
     list_filter = ("state", "method", "is_sandbox")
+
+
+@admin.register(ClusteringRun)
+class ClusteringRunAdmin(admin.ModelAdmin):
+    list_display = (
+        "computed_at",
+        "changed",
+        "clusters_created",
+        "students_assigned",
+        "students_unassigned",
+        "algorithm_version",
+    )
+    list_filter = ("changed", "algorithm_version")
+    readonly_fields = ("result_fingerprint",)

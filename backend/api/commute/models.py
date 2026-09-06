@@ -99,6 +99,80 @@ class PickupCluster(TimeStampedModel):
         return (self.centre_latitude, self.centre_longitude)
 
 
+class ClusteringRun(TimeStampedModel):
+    """An audit record of one pickup-grouping computation.
+
+    It exists for three reasons, and would be hard to justify for any one of
+    them alone:
+
+    * **Idempotency.** `result_fingerprint` is a hash of the complete decision a
+      run reached. Comparing it against the previous run is what lets a
+      recompute be a genuine no-op when nothing has changed.
+    * **Explainability.** `unassigned` carries a reason and its context for every
+      student who did not get a seat, which is the one thing a cluster row
+      cannot record — an unassigned student belongs to no cluster.
+    * **Audit.** A recompute rebuilds the cluster tables from scratch, so
+      `assignment_summary` is the only surviving account of what a previous run
+      decided.
+
+    A row is written on every invocation, including one that changed nothing;
+    `changed` says which it was.
+    """
+
+    computed_at = models.DateTimeField(db_index=True)
+    algorithm_version = models.CharField(max_length=20)
+    config_snapshot = models.JSONField(
+        default=dict, blank=True, help_text="Thresholds and campus point in force for this run."
+    )
+    result_fingerprint = models.CharField(
+        max_length=64,
+        db_index=True,
+        help_text=(
+            "SHA-256 of the complete decision payload. Two runs share a "
+            "fingerprint if and only if writing them would produce identical rows."
+        ),
+    )
+    changed = models.BooleanField(
+        default=False, help_text="False when the fingerprint matched and no rows were rewritten."
+    )
+
+    students_considered = models.PositiveIntegerField(default=0)
+    students_assigned = models.PositiveIntegerField(default=0)
+    students_unassigned = models.PositiveIntegerField(default=0)
+    clusters_created = models.PositiveIntegerField(default=0)
+    cabs_allocated = models.PositiveIntegerField(default=0)
+
+    unassigned = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="[{university_id, reason, context}] — every student without a seat, and why.",
+    )
+    assignment_summary = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Readable roster of what this run decided, in natural keys.",
+    )
+    triggered_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="clustering_runs",
+        help_text="Who ran it. Null for a command run without an actor.",
+    )
+
+    class Meta(TimeStampedModel.Meta):
+        db_table = "commute_clustering_run"
+
+    def __str__(self) -> str:
+        state = "changed" if self.changed else "unchanged"
+        return f"Run {self.computed_at:%Y-%m-%d %H:%M} [{state}]"
+
+    @property
+    def students_total(self) -> int:
+        return self.students_assigned + self.students_unassigned
+
+
 class CabAssignment(TimeStampedModel):
     """The cab and driver serving one pickup cluster.
 
