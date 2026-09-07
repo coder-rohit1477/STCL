@@ -1,27 +1,31 @@
 # STCL — Student Commute and Logistics
 
 A student-focused ride-booking and commute-management platform: a shared Flutter
-app for students and drivers, a Django REST backend, and a React admin panel.
+app for students, drivers and guardians, a Django REST backend, and a React web
+panel carrying both the administrator screens and the student portal.
 
 Built as a university PBL prototype. The implementation tracks the project SRS at
 [`docs/STCL-PBL-Report.pdf`](docs/STCL-PBL-Report.pdf).
 
-> **Status: Phase 6 — Final Demo Readiness.** Feature work finished in Phase 5;
-> this phase made the prototype demonstrable and honest about what has actually
-> been seen working.
+> **Status: demo-ready prototype.** Phases 0–6 built the ride-booking product
+> and made it demonstrable. A following arc added the other half of STCL — the
+> **monthly commute**: pickup grouping, shared-cab rosters, the monthly fee
+> engine, a student portal and post-ride driver ratings.
 >
-> The **admin panel is now verified in a real browser** — 157 checks across all
-> eight screens, light and dark, desktop and mobile widths, plus induced API
-> failures — which every earlier phase had to disclaim. `seed_demo` produces a
-> full demonstration dataset so no screen is ever empty, and
-> [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) is an 8-minute script that creates
-> nothing by hand.
+> The **admin panel is verified in a real browser** — 157 checks across all eight
+> screens, light and dark, desktop and mobile widths, plus induced API failures.
+> `make demo-reset` builds a complete demonstration dataset so no screen is ever
+> empty, and [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) is an 8-minute script
+> that creates nothing by hand.
 >
-> **Not proven:** the Flutter app has never been launched — this machine has no
-> Android SDK, no Java runtime and an incomplete Xcode, so **no APK exists**.
-> Google Maps and Razorpay have never been contacted (no keys); push, SMS and
-> calls are not implemented; GPS is a labelled server-side simulation.
-> See [`docs/PHASE-6.md`](docs/PHASE-6.md) and
+> **Not proven, stated rather than implied.** The Flutter app's widget tests
+> pass, but the app has never been launched on a device or emulator and **no APK
+> exists** — the development machine has no Android SDK, no Java runtime and an
+> incomplete Xcode. Google Maps and Razorpay have never been contacted, because
+> no keys are configured. Push, SMS and calls are not implemented, and GPS is a
+> labelled server-side simulation. The driver commute endpoints have **no user
+> interface**, and a fee statement **cannot be paid**. See
+> [`docs/PHASE-6.md`](docs/PHASE-6.md) and
 > [`docs/SRS_IMPLEMENTATION_MATRIX.md`](docs/SRS_IMPLEMENTATION_MATRIX.md).
 
 ## Repository layout
@@ -29,13 +33,23 @@ Built as a university PBL prototype. The implementation tracks the project SRS a
 ```
 apps/
   mobile/          Flutter app — Student, Driver and Guardian experiences (one codebase)
-  admin/           React + TypeScript + Vite admin web panel
+  admin/           React + TypeScript + Vite web panel — admin screens + student portal
 backend/
   api/             Django + Django REST Framework, PostgreSQL
+    core/          the one geodesic module, the shared-contract loader, health
+    accounts/      users, roles, student / driver / guardian profiles
+    fleet/         vehicles and cabs
+    rides/         booking, the ride state machine, tracking, fares
+    commute/       pickup clustering, cab rosters, the monthly fee engine
+    payments/      Razorpay-sandbox payments and monthly plans
+    safety/        SOS and the emergency fan-out
+    engagement/    complaints, notifications, post-ride ratings
+    console/       the admin panel's read and approval endpoints
+    tests/         the backend test suite
 packages/
   shared/          domain.json — the canonical roles / ride-state contract
-docs/              architecture, setup and domain notes
-scripts/           setup and code-generation helpers
+docs/              architecture, API, domain model, setup and demo documentation
+scripts/           code generation and end-to-end acceptance checks
 ```
 
 ## Technology
@@ -57,26 +71,42 @@ are live — nothing fails to boot because a production credential is missing.
 
 ## Quick start
 
-Prerequisites: Python 3.12+, Node 20+, PostgreSQL 18, and the Flutter SDK for the
-mobile app.
+Prerequisites: Python 3.12+, Node 20+, PostgreSQL 18, and the Flutter SDK if you
+want to run the mobile app's tests. `make help` lists every target.
 
 ```bash
-make setup       # create the venv, install deps, run migrations
+make setup       # create the venv, install deps, copy .env files, run migrations
 make demo-reset  # build the demonstration dataset
 make backend     # Django on http://127.0.0.1:8000
-make admin       # admin panel on http://localhost:5175
+make admin       # web panel on http://localhost:5175
 ```
 
-Sign in to the panel as `+919000000303` / `demo-pass-1234`.
+`make setup` copies `backend/api/.env.example` to `backend/api/.env` and
+`apps/admin/.env.example` to `apps/admin/.env.local`. Neither example file
+contains a real credential — the defaults are local development values, and
+every external integration is left blank so the backend boots in demo mode.
 
-```bash
-make test-all    # every test suite: 812 tests
-make lint        # ruff, oxlint, tsc, flutter analyze
-make verify-all  # every end-to-end acceptance script: 358 HTTP checks
-```
+Sign in to the panel as `+919000000303` / `demo-pass-1234` for the admin
+screens, or `+919000000101` / `demo-pass-1234` for the student portal. These are
+seeded development accounts; the password comes from `STCL_DEMO_PASSWORD` and
+`seed_demo` refuses to run unless `STCL_DEMO_MODE=True`.
 
 Full instructions, including the Flutter app and the database options, are in
 [`docs/SETUP.md`](docs/SETUP.md).
+
+### Ports
+
+| Service | URL |
+|---|---|
+| Backend (Django) | <http://127.0.0.1:8000> — API under `/api/v1/` |
+| Web panel (Vite) | <http://localhost:5175> |
+| PostgreSQL | `localhost:5432` |
+
+The panel's port is **pinned to 5175** with `strictPort: true` in
+[`apps/admin/vite.config.ts`](apps/admin/vite.config.ts), so a clash fails
+loudly instead of silently drifting onto another port and breaking CORS
+mid-demo. `DJANGO_CORS_ALLOWED_ORIGINS` already allows it on both `localhost`
+and `127.0.0.1`.
 
 ## The shared domain contract
 
@@ -270,6 +300,206 @@ Try it with the seeded demo accounts — see [`docs/DEMO.md`](docs/DEMO.md):
 ```bash
 cd backend/api && ./.venv/bin/python manage.py seed_demo
 ```
+
+## The monthly commute
+
+STCL is not only a taxi app. Students who commute daily are grouped by where
+they live, each group is given a shared cab, and each student is billed monthly
+for the seat.
+
+**The grouping rule is complete linkage:** two students may share a cab only if
+**every** pair in that cab is within `STCL_CLUSTER_MAX_PAIRWISE_KM` (6 km by
+default) of each other — not if they sit within 6 km of some centre. The
+difference matters:
+
+```
+A ──3.5 km── B ──3.5 km── C
+
+centroid radius    = 3.5 km   -> a "radius <= 6 km" rule accepts this
+nearest neighbour  = 3.5 km   -> a nearest-neighbour rule accepts this
+max pairwise A<->C = 7.0 km   -> only complete linkage refuses it
+```
+
+Because the distance between two groups is the *largest* distance between their
+members, a merge can never produce a group wider than the threshold. The
+invariant holds by construction, not by a check afterwards.
+
+Each group is then offered the **smallest cab that fits**, so large vehicles
+stay free for the groups that need them. Pickup order starts at the student
+furthest from campus and works inward, ending at the campus geofence.
+
+Grouping optimises for **proximity, not seat utilisation** — it can need more
+cabs than an optimal packing would, and no claim of optimal packing is made
+anywhere. A student who cannot be seated is reported by name with a reason
+(`NO_VEHICLE_WITH_SUFFICIENT_CAPACITY`, `NO_COORDINATES`) rather than forced
+into a cab that is too far away or over capacity.
+
+[`commute/clustering.py`](backend/api/commute/clustering.py) imports no Django
+and no models — coordinates in, groups out — so its tests run without a
+database. Every result is deterministic: members are sorted by university id
+before anything runs and ties resolve to the lowest id, so the same input always
+produces the same groups.
+
+```bash
+cd backend/api && ./.venv/bin/python manage.py recompute_clusters --dry-run
+```
+
+## The monthly fee
+
+The fee is a **monthly charge for a seat being available**, not a tally of rides
+taken. Three rules are evaluated against the student's absences and the college
+calendar:
+
+| Rule | Condition | Reduction |
+|---|---|---|
+| `PERSONAL_SHORT_HOLIDAY` | longest absence of 1–7 scheduled commute days | 0% |
+| `EXTENDED_ABSENCE` | longest absence over 7 scheduled commute days | 50% |
+| `COLLEGE_HOLIDAY` | over 14 calendar days of shutdown in the month | 50% |
+
+`PERSONAL_SHORT_HOLIDAY` is a rule, not the absence of one — it is evaluated,
+recorded and explained in every breakdown, so *"a short holiday does not reduce
+the fee"* is something the system **states** rather than something a reader
+infers from silence.
+
+When several rules fire the engine takes the **maximum** rate, never the sum. No
+rule exceeds 50%, so a reduction can never exceed half and a bill can never
+reach zero.
+
+[`commute/fees.py`](backend/api/commute/fees.py) has no Django, no database and
+no clock: `compute()` is a function of its arguments. Statements are calculated
+once and **stored with their reasoning**, so the student's screen reads back
+what they were actually charged — if the engine changed tomorrow, an old
+statement would still say what it said. Thresholds, the base fee, the commute
+weekdays and whether unassigned students are billed are all settings; see
+[`backend/api/.env.example`](backend/api/.env.example).
+
+```bash
+cd backend/api && ./.venv/bin/python manage.py recompute_fees
+```
+
+## Ratings and driver standing
+
+A student rates a driver **after a completed ride**, with an overall score and
+optional breakdowns across `punctuality`, `behaviour`, `safety` and
+`driving_quality`.
+
+The request carries scores and a comment — it does **not** carry who is being
+rated. `rated_user` is resolved server-side from `ride.driver.user`, so a client
+cannot aim a rating at a driver who did not drive them, and a database
+constraint makes self-rating impossible rather than merely forbidden.
+
+Every figure on a driver's profile is **recomputed from every rating**, never
+incremented: an incremental counter drifts the first time a transaction rolls
+back, and a recomputation cannot disagree with the rows it summarises.
+`performance_points` (0–100) derives from the *stored, quantised* average, so
+the number the system acts on is the number it shows — a driver displaying 4.63
+always scores 93.
+
+A rating never moves a ride.
+
+## The student portal
+
+The same web app carries a student-facing portal alongside the admin screens,
+with its own role-gated shell:
+
+| Screen | Shows |
+|---|---|
+| Dashboard | the student's own commute and fee summary |
+| My commute | their pickup group, driver, cab plate and stop number on the run |
+| Monthly fees | every statement, each with the rules that fired and why |
+| Profile | their own record |
+
+Every student and driver commute endpoint is a view of **the caller**. None
+carries an identifier and none reads a query parameter, which is what makes
+another student's commute or fee statement *unreachable* rather than merely
+forbidden. A student sees `8 / 8 seats taken` as a number — who the other seven
+are is their business, and there is no field on the endpoint that could name
+them.
+
+The four driver commute endpoints (`/driver/dashboard/`, `/driver/roster/`,
+`/driver/route/`, `/driver/performance/`) exist and are tested, but **no client
+consumes them** — see [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) for the curl
+walkthrough.
+
+## The demo dataset
+
+`make demo-reset` rebuilds the full demonstration dataset from scratch. It is
+**deterministic** — every coordinate, name, identifier, score and date offset is
+a literal or a pure function of one, so two runs produce the same clustering
+fingerprint and the same fee amounts, and a test asserts exactly that.
+
+| | |
+|---|---|
+| Students | 46 |
+| Drivers | 9 (6 of them cab drivers) |
+| Cabs | 6, seating 6 / 7 / 7 / 8 / 10 / 12 |
+| Seated | 44 across 6 pickup groups |
+| Unassigned | 2, each with a stated reason |
+| Also seeded | rides across every state, commute assignments, fee statements with breakdowns, ratings, payments, SOS alerts and complaints |
+
+The seeder writes **no** roster or statement row directly. It places students
+and cabs, then asks the real pipeline — the same functions the management
+commands call — what the answer is, and runs `assignment.verify()` afterwards,
+so a fixture that would break the 6 km rule or overfill a cab fails the seed
+loudly instead of shipping a wrong demo.
+
+Two students are deliberately left unseated, one for each reason the pipeline
+can give: a resident 25 km from anyone else whose group of one finds every cab
+already busy, and a student whose address was never geocoded.
+
+The live database is **not** in this repository — only the code that rebuilds
+it:
+
+```bash
+make demo-reset                                  # the full dataset
+cd backend/api && ./.venv/bin/python manage.py seed_demo --reset --accounts-only
+```
+
+## Testing and verification
+
+```bash
+make test-all    # backend (pytest), admin (vitest), mobile (flutter test)
+make lint        # ruff, oxlint, tsc, flutter analyze
+make gen-check   # fail if the generated domain constants are stale
+```
+
+| Suite | Command | Tests |
+|---|---|---|
+| Backend | `make test-backend` | 1302 |
+| Admin + student portal | `make test-admin` | 131 |
+| Mobile widget tests | `make test-mobile` | 178 |
+
+The backend suite needs a reachable PostgreSQL; the other two do not.
+
+The end-to-end acceptance scripts in [`scripts/`](scripts) drive a **running**
+backend over HTTP rather than mocking it. `make verify-all` runs all four, each
+against the seed state it expects, and leaves the demo dataset clean:
+
+```bash
+make backend     # in one terminal
+make verify-all  # in another
+```
+
+## Development notes
+
+- **The shared contract is generated, not copied.** Never hand-edit
+  `apps/admin/src/domain/generated.ts` or the Dart mirror — change
+  `packages/shared/domain.json` and run `make gen`. `make gen-check` fails a
+  stale checkout.
+- **The ride state machine has six states and no `ARRIVED`.** Marking arrival
+  stamps `arrived_at` and leaves the ride in `DRIVER_ARRIVING`.
+- **One geodesic implementation.** All distance maths goes through
+  [`core/geo.py`](backend/api/core/geo.py) so the panel, the apps and the
+  clustering engine cannot disagree about how far apart two points are.
+- **No request in this API accepts an amount.** Fares and fees are computed
+  server-side; a payment reaches `PAID` only against a signature the server
+  verifies.
+- **The Makefile assumes Homebrew PostgreSQL 18 on Apple Silicon.** On another
+  layout, override it per invocation:
+  `make PG_BIN=/usr/local/opt/postgresql@18/bin backend`.
+- **`seed_demo` refuses to run unless `STCL_DEMO_MODE=True`**, and the backend
+  refuses to start with a live Razorpay key. The demo accounts are development
+  credentials and are not valid anywhere else.
 
 ## Documentation
 

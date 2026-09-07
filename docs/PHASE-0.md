@@ -67,9 +67,14 @@ The **models and permissions** for these exist; the **behaviour** does not.
 | Admin tests | `npm test` | 6 passed |
 | Admin lint | `npm run lint` | passed |
 | Admin build | `npm run build` | built, 193 kB JS |
-| Admin dev server | `npm run dev` + curl | 200 on `localhost:5173` |
+| Admin dev server | `npm run dev` + curl | 200 on `localhost:5173` [^port] |
 | Mobile analyze | `flutter analyze` | **no issues found** |
 | Mobile tests | `flutter test` | **10 passed** |
+
+[^port]: Vite's default at the time. The panel was later **pinned to 5175**
+    (`strictPort`) after a port clash — see [PHASE-6](PHASE-6.md#a-third-fix-the-port-clash).
+    **5175 is the STCL frontend port**; 5173 appears here only as a record of
+    what Phase 0 actually observed.
 
 The mobile widget tests build the real widget tree: `StclApp` renders, the role
 gate falls through to `SignInScreen` when signed out, and submitting an empty

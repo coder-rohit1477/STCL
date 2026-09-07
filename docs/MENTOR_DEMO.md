@@ -343,9 +343,9 @@ Finally, Panel → **Rides** → open the in-progress ride.
 
 ## 11 · The monthly commute: grouping, cabs and fees (2 minutes)
 
-This is the part the ride demo does not show: STCL is not only a taxi app. Forty
-students are grouped into shared cabs by where they live, and each is billed
-monthly for the seat.
+This is the part the ride demo does not show: STCL is not only a taxi app.
+Forty-four students are grouped into shared cabs by where they live, and each is
+billed monthly for the seat.
 
 ### The grouping rule
 
