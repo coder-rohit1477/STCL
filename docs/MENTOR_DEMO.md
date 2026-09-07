@@ -505,32 +505,6 @@ Say it plainly rather than being asked:
 | Panel cannot reach the backend | check `make backend` is running and which port Vite used |
 | `/health/` shows `0.1.0` | an old server is running: `lsof -nP -iTCP:8000 -sTCP:LISTEN`, `kill <pid>` |
 | Student cannot book | they already have a ride in flight — `make demo-reset` |
-| **§9 payment says "no active plan covers this ride"** | known defect, see below — skip to §10, or run the demo after 05:30 IST |
 | Commute or fees screen is empty | `make demo-reset`, then check the run printed `44 seats filled` |
 
 Full table in [`DEMO.md`](DEMO.md) §13.
-
----
-
-## Known defect: subscription cover, between midnight and 05:30 IST
-
-`Subscription.covers()` (`backend/api/payments/models.py:118`) compares a
-**locally-derived** date against a **UTC-derived** one:
-
-```python
-ride_date = ride.pickup_at.date()          # UTC date of an aware datetime
-...
-if not (self.period_start <= ride_date <= self.period_end)   # period_start is timezone.localdate()
-```
-
-Between 00:00 and 05:30 IST the two disagree by a day — `period_start` is already
-tomorrow by IST while `pickup_at.date()` is still today by UTC — so an active plan
-stops covering a ride booked minutes earlier and `POST /rides/<id>/pay/subscription/`
-answers *"No active plan covers this ride."*
-
-This is the TD-01 class of bug that `commute/calendar.py` was written to avoid,
-in a module that predates it. It affects §9 only, and only in that window.
-
-Rehearse and present outside 00:00–05:30 IST and the flow behaves normally. It is
-recorded here rather than worked around, and it is **not** fixed in the release
-preparation commits — it is production payment logic, outside their scope.

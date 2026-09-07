@@ -111,11 +111,21 @@ class Subscription(TimeStampedModel):
         """Whether this subscription may pay for `ride`.
 
         Active, within its period, with rides left, and on the same route.
+
+        The period is a pair of **local** dates — `services.month_window` builds
+        them from `timezone.localdate()`, `expire_due_subscriptions` compares
+        against it, and `pickup_time` above is documented as the local time the
+        commute leaves. So the ride's date is taken locally too.
+
+        `.date()` on an aware datetime would give the *UTC* date instead, which
+        in IST is a day behind for any pickup between 00:00 and 05:30. A plan
+        bought on the 7th then stopped covering a ride booked minutes into the
+        7th, and the student was told no active plan covered it.
         """
         if not self.is_active or not self.has_remaining_rides:
             return False
 
-        ride_date = ride.pickup_at.date()
+        ride_date = timezone.localdate(ride.pickup_at)
         if not (self.period_start <= ride_date <= self.period_end):
             return False
 

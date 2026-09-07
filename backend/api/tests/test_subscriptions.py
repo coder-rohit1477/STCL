@@ -6,7 +6,7 @@ is verified server-side. Nothing a client says can activate one.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -470,4 +470,78 @@ def test_a_plan_without_coordinates_covers_nothing(db, student, requested_ride):
         period_end=timezone.localdate() + timedelta(days=30),
         amount=Decimal("1000.00"),
     )
+    assert plan.covers(requested_ride) is False
+
+
+# ------------------------------------------- the period is in *local* dates
+
+
+def test_a_plan_covers_a_ride_booked_just_after_local_midnight(db, student, requested_ride):
+    """A ride taken at 00:46 IST is on the plan's first day, not the day before.
+
+    `period_start` and `period_end` are local dates — `month_window` builds them
+    from `timezone.localdate()`, `expire_due_subscriptions` compares against it,
+    and `pickup_time` is documented as "Local time the commute leaves". The
+    ride's date has to be local too.
+
+    Taking `.date()` off an aware datetime gives the **UTC** date instead, which
+    in IST (UTC+05:30) is a day behind for any pickup between 00:00 and 05:30.
+    A plan bought on the 7th therefore stopped covering a ride booked minutes
+    into the 7th, and answered "No active plan covers this ride."
+
+    The straddle is explicit rather than clock-dependent: 2026-09-06 19:16 UTC
+    **is** 2026-09-07 00:46 IST, so this test exercises the boundary whatever
+    time of day it runs — which matters, because the defect it guards was
+    reachable for only five and a half hours out of twenty-four and left the
+    suite green the rest of the time.
+    """
+    straddling = datetime(2026, 9, 6, 19, 16, tzinfo=UTC)
+    assert straddling.date() == date(2026, 9, 6), "the UTC date is the day before"
+    assert timezone.localdate(straddling) == date(2026, 9, 7), "the local date is the 7th"
+
+    # Set the pickup directly: `pickup_at` prefers `scheduled_for`, and going
+    # through the API would refuse a time in the past.
+    requested_ride.scheduled_for = straddling
+    requested_ride.save(update_fields=["scheduled_for", "updated_at"])
+
+    plan = Subscription.objects.create(
+        student=student.student_profile,
+        state=domain.SUBSCRIPTION_ACTIVE,
+        pickup_address=requested_ride.pickup_address,
+        pickup_latitude=requested_ride.pickup_latitude,
+        pickup_longitude=requested_ride.pickup_longitude,
+        dropoff_address=requested_ride.dropoff_address,
+        dropoff_latitude=requested_ride.dropoff_latitude,
+        dropoff_longitude=requested_ride.dropoff_longitude,
+        period_start=date(2026, 9, 7),
+        period_end=date(2026, 10, 6),
+        amount=Decimal("1000.00"),
+    )
+
+    assert plan.covers(requested_ride) is True
+
+
+def test_a_plan_does_not_cover_the_local_day_after_it_ends(db, student, requested_ride):
+    """The same correction at the other end of the period.
+
+    00:46 IST on the 7th is no longer the 6th, so a plan that ended on the 6th
+    does not stretch to cover it. Read against the UTC date it would.
+    """
+    requested_ride.scheduled_for = datetime(2026, 9, 6, 19, 16, tzinfo=UTC)
+    requested_ride.save(update_fields=["scheduled_for", "updated_at"])
+
+    plan = Subscription.objects.create(
+        student=student.student_profile,
+        state=domain.SUBSCRIPTION_ACTIVE,
+        pickup_address=requested_ride.pickup_address,
+        pickup_latitude=requested_ride.pickup_latitude,
+        pickup_longitude=requested_ride.pickup_longitude,
+        dropoff_address=requested_ride.dropoff_address,
+        dropoff_latitude=requested_ride.dropoff_latitude,
+        dropoff_longitude=requested_ride.dropoff_longitude,
+        period_start=date(2026, 8, 7),
+        period_end=date(2026, 9, 6),
+        amount=Decimal("1000.00"),
+    )
+
     assert plan.covers(requested_ride) is False
