@@ -157,6 +157,30 @@ and never be limited. **After the first deploy, check this:** sign in wrongly
 11 times from one browser and confirm the 11th is refused. If it never is,
 Render is adding more than one hop and `STCL_NUM_PROXIES` needs raising.
 
+## Taking real test payments (Razorpay test mode)
+
+Without keys, payments use the built-in sandbox: the student sees *"Test
+payment, no money moves"*, and the server still verifies a signature. To use
+Razorpay's real checkout (cards, UPI, netbanking, all in test mode):
+
+1. Create a free account at <https://razorpay.com> and switch the dashboard to **Test Mode**.
+2. **Settings → API Keys → Generate Test Key.**
+3. On `stcl-api` in Render set `RAZORPAY_KEY_ID` (starts `rzp_test_`) and `RAZORPAY_KEY_SECRET`.
+
+The backend refuses a live key (`rzp_live_`) at start, so this deployment can
+never take real money. With test keys set, the sandbox shortcut endpoint
+answers 400 and the only way to PAID is a signature from Razorpay.
+Razorpay's test cards are listed in its docs.
+
+**Unverified until then.** The checkout has never run against Razorpay. Its
+server half is tested with genuine Razorpay-format signatures; the browser half
+needs real test keys to prove.
+
+**No webhook yet.** If a student's browser closes after Razorpay takes the
+money but before it reports back, the payment stays PENDING (the portal says
+so and shows the reference). A Razorpay webhook that reconciles those is the
+next step before real money.
+
 ## Known limits, stated plainly
 
 - **Cold starts.** Render's free web services sleep after 15 minutes idle; the first request then takes 30–60 seconds. Open the health URL a minute before a demo.

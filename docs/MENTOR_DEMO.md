@@ -490,8 +490,9 @@ Say it plainly rather than being asked:
 > What is **not** real: Google Maps and Razorpay have never been contacted — no
 > keys were available. Push, SMS and calls are not implemented; the rows are
 > written and marked undelivered. GPS is a server-side simulation. There is no
-> APK, because this machine has no Android SDK. A fee statement cannot be paid,
-> and the driver commute API has no screen.
+> APK, because this machine has no Android SDK. A fee statement can be paid
+> through the sandbox only: the Razorpay checkout is wired but has never run
+> against Razorpay. The driver commute API has no screen.
 >
 > Everything else you have just seen came out of PostgreSQL."
 
