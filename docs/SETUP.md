@@ -143,6 +143,21 @@ flutter run --dart-define=API_BASE_URL=http://<your-LAN-ip>:8000/api/v1
 
 See `apps/mobile/.env.example` for every supported define.
 
+### In a browser, with no Android or iOS toolchain
+
+```bash
+make backend        # in one terminal
+make mobile-web     # in another: builds the app and serves it on :5180
+```
+
+Open <http://localhost:5180>. Any demo account signs in, and each role gets its
+own app, exactly as on a phone. Point it at another backend with
+`API_BASE_URL=http://127.0.0.1:8001/api/v1 make mobile-web`. The backend allows
+`:5180` by default (`DJANGO_CORS_ALLOWED_ORIGINS`).
+
+The build serves Flutter's engine from this machine, not a CDN, so it works
+offline. A sign-in lasts five minutes (see the README's limits).
+
 ## 5. Regenerating the shared contract
 
 After editing `packages/shared/domain.json`:

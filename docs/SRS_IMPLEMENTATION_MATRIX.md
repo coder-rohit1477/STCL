@@ -15,8 +15,8 @@ never reworded to match what was built.
 | **SIMULATED** | the flow is real but a third party is stubbed or a feed is synthetic; labelled as such in the UI |
 | **NOT IMPLEMENTED** | not built |
 
-Summary across the 40 functional requirements below: **24 IMPLEMENTED ·
-7 PARTIAL · 4 SIMULATED · 5 NOT IMPLEMENTED**.
+Summary across the 48 functional rows below (each row's leading status):
+**24 IMPLEMENTED · 13 PARTIAL · 5 SIMULATED · 6 NOT IMPLEMENTED**.
 
 ---
 
@@ -104,7 +104,7 @@ Summary across the 40 functional requirements below: **24 IMPLEMENTED ·
 
 | SRS requirement | Backend | Entity | API | UI | Demo | Status |
 |---|---|---|---|---|---|---|
-| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | model only | `Rating` (score 1–5, unique per rater per ride, cannot rate self) | — | — | — | **NOT IMPLEMENTED** — the entity and its constraints exist and are migrated, but there is **no serializer, view or URL**. Nothing can create or read a rating. `DriverProfile.average_rating` is never written. |
+| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | `engagement.ratings` | `Rating` (score 1–5 plus four aspects, unique per rater per ride, cannot rate self) | `POST /rides/<id>/rating/`; `GET /driver/performance/` | Driver **My ratings** (Flutter) | `test_ratings` (41), `test_driver_portal_api`, `driver_commute_test`, browser e2e | **PARTIAL** — students rate a driver after a completed ride through the API, and every figure on the driver is recomputed from the rows. A driver sees their average, each aspect, the spread and anonymous comments in the app. **No screen lets a student submit a rating yet**, and drivers cannot rate students ("vice-versa"). |
 | Complaints — "submit feedback or complaints regarding any issues faced" | `engagement.complaints` | `Complaint` | `POST /complaints/` | Student **Report a problem** | browser §10 | **IMPLEMENTED** |
 | Admin review — "administrators can monitor these reviews and take appropriate actions" | `engagement.complaints.set_state` | `Complaint` | `POST /admin/complaints/<id>/state/` | admin **Complaints** | `verify_phase5` §8 | **IMPLEMENTED** for complaints; **not** for ratings, which do not exist |
 
@@ -132,7 +132,7 @@ Summary across the 40 functional requirements below: **24 IMPLEMENTED ·
 | **Data Encryption** | **PARTIAL** | passwords hashed; no card data stored; **no TLS locally, no encryption at rest** |
 | **Error Handling** — "gracefully manage unexpected situations and inform users appropriately" | **IMPLEMENTED** | 409 on illegal transitions; `ApiException.userMessage` (Flutter) and `ApiError.userMessage` (panel) turn every failure into a sentence, never a stack trace. Verified in-browser: unreachable API, 500, and expired session all handled; a failed poll keeps the last good data behind a "Showing the last successful read" banner. |
 | **API Response Time** — "under 500 ms under normal load" | **NOT MEASURED** | no load testing was done. Indexes exist on every hot query path (`ride_state_created_idx`, `ride_driver_state_idx`, `sos_state_created_idx`, `complaint_state_created_idx`, …) but no timing evidence is claimed. |
-| **App Load Time** — "within 3 seconds" | **NOT MEASURED** | the Flutter app has not been launched (no Android SDK / Xcode / Chrome) |
+| **App Load Time** — "within 3 seconds" | **NOT MEASURED** | the Flutter app has run only as a web build, locally; no phone load time was measured (no Android SDK / Xcode) |
 | **Real-time Tracking latency** — "within 5–10 seconds" | **PARTIAL** | the panel polls every 10 s and the Flutter tracking controller every 4 s, so the *interval* is within range — but the feed is simulated, not a real device |
 | **Intuitive UI/UX**, **Minimal Clicks** | **IMPLEMENTED** | verified in a real browser for the panel: 8 screens, light and dark, 1440 px and 390 px, no blank screens, no overflow, no console errors |
 | **Accessibility** | **PARTIAL** | semantic HTML, labelled form controls, `aria-current` on navigation, focus-visible outlines, `role="alert"`/`role="status"`; **no screen-reader testing and no contrast audit were performed** |
@@ -164,13 +164,16 @@ Summary across the 40 functional requirements below: **24 IMPLEMENTED ·
 
 ## Gaps worth naming to a mentor
 
-The five NOT IMPLEMENTED functional requirements, in the order they would matter:
+The NOT IMPLEMENTED functional requirements, in the order they would matter:
 
 1. **OTP authentication** (§3.1.2 Security and Verification) — the field exists, the flow does not.
 2. **Automatic nearest-driver matching** (§3.1.2 Ride Management) — drivers pull from a queue; no proximity logic exists.
 3. **Push notifications** (§3.1.2 Notification) — every record is written and marked undelivered.
-4. **Rating system** (§3.1.2 Feedback and Rating) — entity and constraints migrated, no API surface.
-5. **Geofencing enforcement** (§3.1.2 Tracking) — entity seeded, never checked against a booking.
+4. **Geofencing enforcement** (§3.1.2 Tracking) — entity seeded, never checked against a booking.
+5. **Reminders** (§3.1.2 Notification) — no scheduler exists to send them.
+
+The **rating system** is PARTIAL: the API and the driver's view are built, but
+no screen lets a student submit a rating.
 
 Plus **route optimization** (§3.1.2 Location and Navigation), which needs the
 Directions API the project has no key for.

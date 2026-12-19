@@ -20,13 +20,15 @@ Built as a university PBL prototype. The implementation tracks the project SRS a
 > empty, and [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) is an 8-minute script
 > that creates nothing by hand.
 >
-> **Not proven, stated rather than implied.** The Flutter app's widget tests
-> pass, but the app has never been launched on a device or emulator and **no APK
-> exists** — the development machine has no Android SDK, no Java runtime and an
-> incomplete Xcode. Google Maps and Razorpay have never been contacted, because
-> no keys are configured. Push, SMS and calls are not implemented, and GPS is a
-> labelled server-side simulation. The driver commute endpoints have **no user
-> interface**. Monthly fees can be paid in the student portal through the
+> **Not proven, stated rather than implied.** The Flutter app runs as a **web
+> build** (`make mobile-web`), checked in a real browser for the driver, student
+> and guardian roles, but it has never run on a phone or emulator and **no APK
+> exists**: the development machine has no Android SDK, no Java runtime and an
+> incomplete Xcode. The app keeps its sign-in in memory and does not yet refresh
+> its 5-minute access token, so a session ends after five minutes. Google Maps
+> and Razorpay have never been contacted, because no keys are configured. Push,
+> SMS and calls are not implemented, and GPS is a labelled server-side
+> simulation. Monthly fees can be paid in the student portal through the
 > sandbox; the Razorpay checkout is wired but **unverified** until test keys
 > exist. See
 > [`docs/PHASE-6.md`](docs/PHASE-6.md) and
@@ -467,10 +469,19 @@ answer, it says the payment may have gone through, shows the reference, and
 offers no second payment. Admins see every attempt in **Payments → Monthly
 fees**, read-only.
 
-The four driver commute endpoints (`/driver/dashboard/`, `/driver/roster/`,
-`/driver/route/`, `/driver/performance/`) exist and are tested, but **no client
-consumes them** — see [`docs/MENTOR_DEMO.md`](docs/MENTOR_DEMO.md) for the curl
-walkthrough.
+### The driver's commute, in the app
+
+A driver's home screen opens **My commute** and **My ratings**, built on the
+four read-only driver endpoints:
+
+| Screen | Shows | From |
+|---|---|---|
+| My commute | cab, vehicle, pickup area, seats filled; the morning run in pickup order, each stop with its student, university id and distance from the last | `/driver/dashboard/`, `/driver/route/`, `/driver/roster/` |
+| My ratings | average, points, each aspect (null stays *Not rated yet*), the spread of scores, anonymous comments | `/driver/performance/` |
+
+A driver with no cab yet gets a 200 and an explanation, not an error. The
+roster carries no student phone number and no coordinates, so neither screen
+can show one.
 
 ## The demo dataset
 
@@ -516,9 +527,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1302 |
-| Admin + student portal | `make test-admin` | 131 |
-| Mobile widget tests | `make test-mobile` | 178 |
+| Backend | `make test-backend` | 1349 |
+| Admin + student portal | `make test-admin` | 152 |
+| Mobile widget tests | `make test-mobile` | 193 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 

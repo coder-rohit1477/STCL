@@ -188,11 +188,10 @@ Set a key in `backend/api/.env` and `/api/v1/health/` flips that integration fro
 cd apps/mobile && flutter run
 ```
 
-This needs a device or emulator. On a machine with **no Android SDK, no complete
-Xcode and no Chrome**, Flutter reports no usable target and the app cannot be
-launched — see §14 of the Phase 6 notes in [`PHASE-6.md`](PHASE-6.md) for the
-exact blockers and commands. The backend, the admin panel and every API flow are
-demonstrable without it.
+This needs a device or emulator. Without one, run the **web build** instead:
+`make mobile-web` serves the same app on <http://localhost:5180> (see
+[`SETUP.md`](SETUP.md) §4). §14 of [`PHASE-6.md`](PHASE-6.md) records why no
+APK can be built on this machine.
 
 ---
 
@@ -650,13 +649,15 @@ on screen wherever it matters:
   attaches one — adding a file picker plugin was out of scope. Both the panel and
   the driver's screen say "no scan attached" rather than implying a document is on
   file. Do not claim a scanned licence was reviewed.
-- **The mobile app has not been launched.** This machine has no Android SDK, no
-  Java runtime, and an incomplete Xcode — so Flutter reports no usable target and
-  `flutter build apk` fails with "No Android SDK found". **No APK exists.** The
-  Flutter code analyses clean and 178 widget tests render and assert on the real
-  screens, and every flow those screens perform was exercised over HTTP by
-  `verify_phase6.py` — but the app has not been seen running on a phone or an
-  emulator. Do not claim it has.
+- **The mobile app has run in a browser, never on a phone.** Its web build was
+  driven in headless Chromium as a driver (home, commute, ratings, an active
+  ride with its map), a student and a guardian, at phone widths, with no
+  console errors and no request leaving the machine. This machine has no
+  Android SDK, no Java runtime and an incomplete Xcode, so **no APK exists**
+  and the app has not been seen on a phone or an emulator. Do not claim it has.
+- **A mobile sign-in lasts five minutes.** The app keeps its token in memory
+  and does not refresh it, so after five minutes calls fail with "Your session
+  has expired". Sign in again; a demo longer than that should expect it.
 - The **admin panel** *has* been verified in a real browser (headless Chromium,
   157 checks across all eight screens, light and dark, 1440px and 390px, plus
   induced API failures). Screenshots were reviewed. That verification covers the

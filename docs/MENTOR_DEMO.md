@@ -43,9 +43,10 @@ cab rosters and the fee ledger.
 
 Every password is `demo-pass-1234`.
 
-> If the Flutter app cannot run on your machine (no Android SDK / Xcode / Chrome
-> — see `DEMO.md` §9), do the student and driver steps with the `curl` blocks
-> below. The story is identical; the data is the same database the panel reads.
+> With no Android SDK or Xcode, run the app in a browser with `make mobile-web`
+> (<http://localhost:5180>). The `curl` blocks below show the same data over the
+> API, for when no browser is to hand. Sign in again if a mobile session passes
+> five minutes.
 
 ---
 
@@ -429,10 +430,12 @@ Open August's breakdown.
 > its reasoning, and is being read back. If the engine changed tomorrow, this
 > statement would still say what she was actually charged."
 
-### The driver's side — API only
+### The driver's side
 
-There is **no driver screen for this**. The four endpoints exist and are tested;
-no client consumes them.
+In the app (`make mobile-web`), sign in as Deepak Yadav (`+919000030004`) and
+open **My commute**: his cab, its eight students in pickup order with the
+distance between stops, then **My ratings**. The same four endpoints over the
+API:
 
 ```bash
 D=$(curl -s -X POST $API/auth/token/ -H 'Content-Type: application/json' \
@@ -471,28 +474,30 @@ curl -s $API/driver/performance/ -H "Authorization: Bearer $A" | jq '{average_ra
 
 Say it plainly rather than being asked:
 
-> "Three gaps, deliberately not papered over. There is **no way to pay a fee
-> statement** — the engine computes what is owed and the portal shows it, but no
-> screen and no endpoint settles it, so every statement is unpaid. The **driver
-> commute API has no user interface**. And clusters, rosters and statements are
-> visible to an administrator only through the Django admin at
-> `/django-admin/`, not the React panel."
+> "Gaps, deliberately not papered over. A fee statement can be paid only
+> through the **sandbox**: the Razorpay checkout is wired but has never run
+> against Razorpay, and there is no webhook to reconcile a payment whose
+> browser closed. Clusters and rosters are visible to an administrator only
+> through the Django admin at `/django-admin/`, not the React panel. And the
+> mobile app has run in a browser, never on a phone."
 
 
 ---
 
 ## Closing (15 seconds)
 
-> "1,609 automated tests — 1,300 backend, 131 in the panel, 178 in the Flutter
-> app — plus four end-to-end scripts that drive the real HTTP API. The admin panel
-> is verified in a real browser across all eight screens.
+> "1,694 automated tests — 1,349 backend, 152 in the panel and portal, 193 in
+> the Flutter app — plus four end-to-end scripts that drive the real HTTP API.
+> CI runs all of them on every pull request, and builds the app for the web.
+> The panel, the portal's fee payment and the app's driver screens were each
+> checked in a real browser.
 >
 > What is **not** real: Google Maps and Razorpay have never been contacted — no
 > keys were available. Push, SMS and calls are not implemented; the rows are
 > written and marked undelivered. GPS is a server-side simulation. There is no
-> APK, because this machine has no Android SDK. A fee statement can be paid
-> through the sandbox only: the Razorpay checkout is wired but has never run
-> against Razorpay. The driver commute API has no screen.
+> APK, because this machine has no Android SDK; the app has run as a web build
+> only. A fee statement can be paid through the sandbox only: the Razorpay
+> checkout is wired but has never run against Razorpay.
 >
 > Everything else you have just seen came out of PostgreSQL."
 
