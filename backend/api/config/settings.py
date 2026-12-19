@@ -94,6 +94,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so the request id exists before anything can log and the access
+    # line's timing covers the whole stack.
+    "core.observability.RequestContextMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -211,6 +214,34 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
+    "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
+    # How many proxies sit in front of the app. 0 means "use the connection's
+    # own address and ignore X-Forwarded-For". Never None: DRF then trusts the
+    # whole header, so a client could name a fresh IP on every request and walk
+    # past every rate limit. Behind one proxy (Render's) this is 1.
+    "NUM_PROXIES": int(env("STCL_NUM_PROXIES", "0")),
+}
+
+# ---------------------------------------------------------------- cache / rate limits
+# In the database, so every gunicorn worker counts against the same totals
+# without adding a Redis. The table comes from core's 0001 migration.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "stcl_cache",
+    }
+}
+
+#: Per-scope limits, DRF syntax (count/second|minute|hour|day). Blank disables.
+#: Sign-in is limited per client IP and per account; see core/throttling.py.
+STCL_THROTTLE_RATES: dict[str, str | None] = {
+    scope: env(f"STCL_THROTTLE_{scope.upper()}", default).strip() or None
+    for scope, default in {
+        "login_ip": "30/min",
+        "login_account": "10/min",
+        "register_ip": "10/hour",
+        "token_refresh_ip": "60/min",
+    }.items()
 }
 
 SPECTACULAR_SETTINGS = {
@@ -323,9 +354,41 @@ STCL_FEE_COLLEGE_HOLIDAY_DAYS = int(env("STCL_FEE_COLLEGE_HOLIDAY_DAYS", "14"))
 #: not seat.
 STCL_BILL_UNASSIGNED_STUDENTS = env_bool("STCL_BILL_UNASSIGNED_STUDENTS", False)
 
+# ---------------------------------------------------------------- logging
+# JSON lines in production, for a log platform to index; readable text on a
+# laptop. Every line carries the request id (core/observability.py).
+LOG_FORMAT = env("DJANGO_LOG_FORMAT", "text" if DEBUG else "json").strip().lower()
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "filters": {"request_id": {"()": "core.observability.RequestIDFilter"}},
+    "formatters": {
+        "json": {"()": "core.observability.JSONFormatter"},
+        "text": {"format": "%(asctime)s %(levelname)-7s [%(request_id)s] %(name)s: %(message)s"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["request_id"],
+            "formatter": "json" if LOG_FORMAT == "json" else "text",
+        }
+    },
     "root": {"handlers": ["console"], "level": env("DJANGO_LOG_LEVEL", "INFO")},
 }
+
+# ---------------------------------------------------------------- error reporting
+# Sentry, when a DSN is configured; otherwise nothing is sent anywhere, the
+# same opt-in rule as every other integration. No personal data is attached:
+# reports carry the request id, which leads to the matching log line.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=env("SENTRY_ENVIRONMENT", "development" if DEBUG else "production"),
+        release=os.environ.get("RENDER_GIT_COMMIT") or None,
+        send_default_pii=False,
+        traces_sample_rate=float(env("SENTRY_TRACES_SAMPLE_RATE", "0")),
+    )

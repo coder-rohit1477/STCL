@@ -36,6 +36,7 @@ from console.serializers import (
 )
 from core import domain
 from core.permissions import IsAdminRole
+from core.throttling import LOGIN_THROTTLES
 from engagement import complaints as complaint_service
 from engagement.serializers import ComplaintSerializer, ComplaintStateSerializer
 
@@ -61,6 +62,7 @@ class AdminLoginView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_classes = LOGIN_THROTTLES
 
     @extend_schema(
         request=AdminLoginSerializer,

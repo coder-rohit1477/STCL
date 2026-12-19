@@ -12,5 +12,6 @@ exec gunicorn config.wsgi:application \
     --bind "0.0.0.0:${PORT:-8000}" \
     --workers "${GUNICORN_WORKERS:-2}" \
     --timeout "${GUNICORN_TIMEOUT:-60}" \
-    --access-logfile - \
     --error-logfile -
+# No gunicorn access log: the app writes one JSON line per request itself, with
+# the request id and user (core/observability.py), so this would duplicate it.

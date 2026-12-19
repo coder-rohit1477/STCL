@@ -9,6 +9,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from accounts import services, verification
 from accounts.serializers import (
@@ -23,6 +24,7 @@ from accounts.serializers import (
     UserSerializer,
 )
 from core.permissions import IsDriver, IsGuardian, IsStudent
+from core.throttling import LOGIN_THROTTLES, RegisterIPThrottle, TokenRefreshIPThrottle
 
 
 def _student_profile(request):
@@ -39,10 +41,23 @@ def _driver_profile(request):
     return profile
 
 
+class LoginView(TokenObtainPairView):
+    """`/auth/token/`: simplejwt's sign-in, rate limited per IP and per account."""
+
+    throttle_classes = LOGIN_THROTTLES
+
+
+class RefreshView(TokenRefreshView):
+    """`/auth/token/refresh/`: simplejwt's refresh, rate limited per IP."""
+
+    throttle_classes = [TokenRefreshIPThrottle]
+
+
 class RegisterView(APIView):
     """Create a STUDENT, DRIVER or GUARDIAN account."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [RegisterIPThrottle]
 
     @extend_schema(
         request=RegistrationSerializer,

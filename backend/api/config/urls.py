@@ -32,6 +32,9 @@ urlpatterns = [
     ),
 ]
 
+# A JSON 500 carrying the request id, in place of Django's HTML error page.
+handler500 = "core.exceptions.server_error"
+
 # Uploaded driver documents are served by Django in development only, so an
 # admin reviewing a licence can actually open it. A real deployment puts these
 # behind a storage backend with its own access control.
