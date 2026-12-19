@@ -306,3 +306,27 @@ export interface Payment {
 
 export const fetchPayments = (state?: PaymentState) =>
   apiGet<Payment[]>(state ? `/admin/payments/?state=${state}` : "/admin/payments/");
+
+/** A monthly-fee payment, from its own read-only ledger. */
+export interface FeePaymentRow {
+  id: string;
+  reference: string;
+  student_name: string;
+  university_id: string;
+  period_label: string;
+  amount: string;
+  currency: string;
+  state: PaymentState;
+  state_label: string;
+  method: PaymentMethod;
+  method_label: string;
+  provider: string;
+  is_sandbox: boolean;
+  paid_at: string | null;
+  refunded_at: string | null;
+  failure_reason: string;
+  created_at: string;
+}
+
+export const fetchFeePayments = (state?: PaymentState) =>
+  apiGet<FeePaymentRow[]>(state ? `/admin/fee-payments/?state=${state}` : "/admin/fee-payments/");
