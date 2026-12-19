@@ -1,0 +1,25 @@
+# Keep build contexts small and free of local state and secrets.
+.git
+.github
+.DS_Store
+**/.env
+**/.env.*
+!**/.env.example
+*.pdf
+
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+backend/api/staticfiles
+backend/api/mediafiles
+
+**/node_modules
+apps/admin/dist
+
+apps/mobile
+docs
+scripts
+
+# Not needed at runtime.
+backend/api/tests

@@ -15,7 +15,7 @@ PG_BIN := /opt/homebrew/opt/postgresql@18/bin
         lint-admin lint-mobile lint-scripts format migrate migrations \
         superuser gen \
         verify-phase3 verify-phase4 verify-phase5 verify-phase6 \
-        verify-all demo-reset \
+        verify-all demo-reset docker-up docker-seed docker-down docker-logs \
         gen-check clean
 
 help: ## Show this help
@@ -120,6 +120,19 @@ verify-all: ## Every acceptance script, each with the seed state it expects
 
 demo-reset: ## Rebuild the clean demonstration dataset
 	@PATH="$(PG_BIN):$$PATH" $(PY) $(BACKEND)/manage.py seed_demo --reset
+
+docker-up: ## Run db + backend + web panel in Docker (production images)
+	@docker compose up --build -d
+	@echo "Panel http://localhost:5175  API http://localhost:8000/api/v1/  (make docker-seed for data)"
+
+docker-seed: ## Build the demonstration dataset inside the Docker stack
+	@docker compose exec backend python manage.py seed_demo --reset
+
+docker-down: ## Stop the Docker stack (data is kept; add -v by hand to wipe it)
+	@docker compose down
+
+docker-logs: ## Follow the Docker stack's logs
+	@docker compose logs -f
 
 gen: ## Regenerate the shared domain constants
 	@python3 scripts/gen_shared.py

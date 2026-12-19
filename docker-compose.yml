@@ -1,7 +1,18 @@
-# Optional PostgreSQL for local development.
-# Use this instead of a native install:  docker compose up -d db
+# The whole STCL stack on one machine:
 #
-# Credentials match backend/api/.env.example, so no config change is needed.
+#     docker compose up --build -d                                  # db + backend + panel
+#     docker compose exec backend python manage.py seed_demo --reset
+#
+#   panel    http://localhost:5175
+#   API      http://localhost:8000/api/v1/   (docs at /api/docs/)
+#
+# Or only the database, for running the backend natively (make backend):
+#
+#     docker compose up -d db
+#
+# The containers run the production images with DEBUG on and plain HTTP, which
+# is what a laptop needs. Trust auth on a database bound to this machine keeps
+# passwords out of the file; backend/api/.env.example's password is ignored.
 
 services:
   db:
@@ -10,16 +21,49 @@ services:
     environment:
       POSTGRES_DB: stcl_dev
       POSTGRES_USER: stcl
-      POSTGRES_PASSWORD: stcl
+      POSTGRES_HOST_AUTH_METHOD: trust
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - stcl-pgdata:/var/lib/postgresql/data
+      # Postgres 18+ images keep data in a versioned subdirectory of this path
+      # and refuse to start when the volume is mounted at .../data instead.
+      - stcl-pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stcl -d stcl_dev"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/api/Dockerfile
+    image: stcl-api
+    container_name: stcl-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://stcl@db:5432/stcl_dev
+      DJANGO_DEBUG: "True"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend
+      DJANGO_CORS_ALLOWED_ORIGINS: http://localhost:5175,http://127.0.0.1:5175
+      STCL_DEMO_MODE: "True"
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:8000/api/v1
+    image: stcl-admin
+    container_name: stcl-admin
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:5175:80"
 
 volumes:
   stcl-pgdata:
