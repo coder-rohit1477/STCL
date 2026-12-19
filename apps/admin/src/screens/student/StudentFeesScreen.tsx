@@ -27,6 +27,7 @@ import {
 } from "../../ui/primitives";
 import { useEndpoint } from "../../ui/useEndpoint";
 import { formatAmount, monthName, ratePercent, ruleRows } from "../../ui/studentView";
+import { PayFee } from "./PayFee";
 
 export function StudentFeesScreen() {
   const { load, staleError, refresh } = useEndpoint(useCallback(() => fetchStudentFees(), []));
@@ -50,13 +51,21 @@ export function StudentFeesScreen() {
           description="Your monthly commute fee will appear here once the first statement is prepared."
         />
       ) : (
-        statements.map((statement) => <StatementCard key={statement.id} statement={statement} />)
+        statements.map((statement) => (
+          <StatementCard key={statement.id} statement={statement} onSettled={refresh} />
+        ))
       )}
     </>
   );
 }
 
-function StatementCard({ statement }: { statement: FeeStatement }) {
+function StatementCard({
+  statement,
+  onSettled,
+}: {
+  statement: FeeStatement;
+  onSettled: () => void;
+}) {
   const { breakdown } = statement;
   const rules = ruleRows(breakdown);
 
@@ -80,6 +89,8 @@ function StatementCard({ statement }: { statement: FeeStatement }) {
           )}
         </div>
       </header>
+
+      <PayFee statement={statement} onSettled={onSettled} />
 
       <Facts
         rows={[

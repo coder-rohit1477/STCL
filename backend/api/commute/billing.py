@@ -432,6 +432,23 @@ def open_fee_payment(
         raise FeePaymentUnavailable("This statement has already been paid.")
 
     provider = providers.get_provider()
+
+    # A second click, a retry after a dropped connection, or a reload mid-
+    # checkout resumes the order already open instead of stacking another.
+    # Only one with the current amount and provider: a recomputed bill or a
+    # switched gateway needs a fresh order.
+    open_order = (
+        locked.payments.filter(
+            state=domain.PAYMENT_PENDING,
+            amount=locked.payable_amount,
+            provider=provider.name,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if open_order is not None:
+        return open_order
+
     order = provider.create_order(
         amount=locked.payable_amount,
         currency="INR",

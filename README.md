@@ -26,7 +26,9 @@ Built as a university PBL prototype. The implementation tracks the project SRS a
 > incomplete Xcode. Google Maps and Razorpay have never been contacted, because
 > no keys are configured. Push, SMS and calls are not implemented, and GPS is a
 > labelled server-side simulation. The driver commute endpoints have **no user
-> interface**, and a fee statement **cannot be paid**. See
+> interface**. Monthly fees can be paid in the student portal through the
+> sandbox; the Razorpay checkout is wired but **unverified** until test keys
+> exist. See
 > [`docs/PHASE-6.md`](docs/PHASE-6.md) and
 > [`docs/SRS_IMPLEMENTATION_MATRIX.md`](docs/SRS_IMPLEMENTATION_MATRIX.md).
 
@@ -432,7 +434,7 @@ with its own role-gated shell:
 |---|---|
 | Dashboard | the student's own commute and fee summary |
 | My commute | their pickup group, driver, cab plate and stop number on the run |
-| Monthly fees | every statement, each with the rules that fired and why |
+| Monthly fees | every statement, each with the rules that fired and why, and a **Pay** button on an unpaid one |
 | Profile | their own record |
 
 Every student and driver commute endpoint is a view of **the caller**. None
@@ -441,6 +443,29 @@ another student's commute or fee statement *unreachable* rather than merely
 forbidden. A student sees `8 / 8 seats taken` as a number — who the other seven
 are is their business, and there is no field on the endpoint that could name
 them.
+
+### Paying a monthly fee
+
+```
+Pay ──► POST /student/fees/<id>/pay/ ──► order (amount from the statement)
+          │
+          ├─ sandbox:  "Test payment, no money moves" ──► demo-complete ──► verify
+          └─ Razorpay: Razorpay's checkout window ──► /fee-payments/<id>/verify/
+                                                          │
+                                       signature checked server-side ──► PAID
+```
+
+The request carries **no amount**: the statement decides it. Paying twice
+resumes the open order instead of opening another, and a paid statement refuses
+a new one. PAID needs a signature the server verifies; a forged one is recorded
+as FAILED. These paths do take an id, but each is resolved inside the caller's
+own statements, so another student's id is a 404 like one that does not exist.
+
+The portal records a failure **only** when the student closed the checkout or
+the gateway declined. If the gateway said yes but the verification call got no
+answer, it says the payment may have gone through, shows the reference, and
+offers no second payment. Admins see every attempt in **Payments → Monthly
+fees**, read-only.
 
 The four driver commute endpoints (`/driver/dashboard/`, `/driver/roster/`,
 `/driver/route/`, `/driver/performance/`) exist and are tested, but **no client

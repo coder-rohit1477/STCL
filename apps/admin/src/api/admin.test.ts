@@ -11,6 +11,7 @@ import {
   approveDriver,
   fetchComplaints,
   fetchDrivers,
+  fetchFeePayments,
   fetchPayments,
   fetchRide,
   fetchRides,
@@ -195,9 +196,21 @@ describe("payments", () => {
     expect(requestedPath()).toBe("/admin/payments/?state=PAID");
   });
 
+  it("reads the whole monthly-fee ledger", async () => {
+    await fetchFeePayments();
+
+    expect(requestedPath()).toBe("/admin/fee-payments/");
+  });
+
+  it("filters the monthly-fee ledger by state", async () => {
+    await fetchFeePayments("FAILED");
+
+    expect(requestedPath()).toBe("/admin/fee-payments/?state=FAILED");
+  });
+
   it("offers no way to write a payment", () => {
     // The read-only guarantee is structural: there is nothing to import.
-    const module: Record<string, unknown> = { fetchPayments };
-    expect(Object.keys(module)).toEqual(["fetchPayments"]);
+    const module: Record<string, unknown> = { fetchPayments, fetchFeePayments };
+    expect(Object.keys(module)).toEqual(["fetchPayments", "fetchFeePayments"]);
   });
 });

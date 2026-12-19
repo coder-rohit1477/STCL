@@ -1703,3 +1703,25 @@ td {
     transition: none !important;
   }
 }
+
+/* ------------------------------------------------------------ fee payment */
+
+.banner-ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+  color: var(--ok);
+}
+
+.pay-fee {
+  margin: 0.25rem 0 1rem;
+}
+
+.pay-fee .banner {
+  margin-bottom: 0.6rem;
+}
+
+.pay-fee-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

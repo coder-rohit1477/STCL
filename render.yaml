@@ -37,6 +37,12 @@ services:
       # address is the last X-Forwarded-For entry. Rate limits key on it.
       - key: STCL_NUM_PROXIES
         value: "1"
+      # Optional: Razorpay TEST keys switch the sandbox to Razorpay's real
+      # checkout. A live key is refused at start. Blank keeps the sandbox.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
       # Optional: a Sentry DSN turns error reporting on. Blank sends nothing.
       - key: SENTRY_DSN
         sync: false

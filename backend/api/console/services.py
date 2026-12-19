@@ -21,6 +21,7 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from accounts.models import DriverProfile, StudentProfile
+from commute.models import FeePayment
 from core import domain
 from engagement import complaints as complaint_service
 from engagement.models import Complaint
@@ -222,6 +223,19 @@ def ride_detail(public_id) -> Ride:
 def payments(*, state: str | None = None):
     """The payment ledger, newest first. Read-only — see the module docstring."""
     rows = Payment.objects.select_related("student", "student__user", "ride", "subscription")
+    if state:
+        rows = rows.filter(state=state)
+    return rows.order_by("-created_at")
+
+
+def fee_payments(*, state: str | None = None):
+    """The monthly-fee ledger, newest first. Read-only, like `payments`.
+
+    Its own ledger rather than rows mixed into `payments`: a fee settles a
+    month's statement, a ride payment settles a ride, and each has fields the
+    other lacks. Keeping them apart keeps both response shapes stable.
+    """
+    rows = FeePayment.objects.select_related("statement__student__user")
     if state:
         rows = rows.filter(state=state)
     return rows.order_by("-created_at")

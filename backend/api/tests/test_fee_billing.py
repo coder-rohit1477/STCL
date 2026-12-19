@@ -685,9 +685,9 @@ def test_demo_reset_clears_statements_and_payments(make_student, settings):
     identity, and that the accounts behind them went too. Counting the table to
     zero would no longer distinguish "the wipe worked" from "the seeder broke".
 
-    No fee payment is seeded: settling a statement has no interface in this
-    phase, and the demo dataset does not invent one. That is why the payment
-    table is still asserted empty.
+    No fee payment is seeded: the demo dataset leaves every statement unpaid,
+    so the portal's Pay flow always has something to show. That is why the
+    payment table is still asserted empty.
 
     The rebuild is pinned with `--fees-month`. Left to default, the seeder
     bills the three months ending today, so this test's month would be

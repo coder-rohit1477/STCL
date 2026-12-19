@@ -12,6 +12,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from accounts.models import StudentProfile
+from commute.models import FeePayment
 from core import domain
 from payments.models import Payment
 from rides import maps, tracking
@@ -378,3 +379,48 @@ class AdminSessionSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()
     user = serializers.DictField()
+
+
+class AdminFeePaymentSerializer(serializers.ModelSerializer):
+    """A monthly-fee payment as the read-only ledger lists it.
+
+    Like the ride ledger, no signature and no gateway payment id: verification
+    material is not a display field.
+    """
+
+    id = serializers.UUIDField(source="public_id", read_only=True)
+    reference = serializers.CharField(read_only=True)
+    state_label = serializers.SerializerMethodField()
+    method_label = serializers.SerializerMethodField()
+    student_name = serializers.CharField(source="statement.student.user.full_name", read_only=True)
+    university_id = serializers.CharField(source="statement.student.university_id", read_only=True)
+    period_label = serializers.CharField(source="statement.period_label", read_only=True)
+
+    class Meta:
+        model = FeePayment
+        fields = (
+            "id",
+            "reference",
+            "student_name",
+            "university_id",
+            "period_label",
+            "amount",
+            "currency",
+            "state",
+            "state_label",
+            "method",
+            "method_label",
+            "provider",
+            "is_sandbox",
+            "paid_at",
+            "refunded_at",
+            "failure_reason",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_state_label(self, payment: FeePayment) -> str:
+        return dict(domain.PAYMENT_STATE_CHOICES).get(payment.state, payment.state)
+
+    def get_method_label(self, payment: FeePayment) -> str:
+        return dict(domain.PAYMENT_METHOD_CHOICES).get(payment.method, payment.method)
