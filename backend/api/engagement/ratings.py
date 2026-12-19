@@ -273,9 +273,7 @@ def points_for(average_rating: Decimal | None) -> int:
     """
     if average_rating is None:
         return 0
-    return int(
-        (Decimal(average_rating) * POINTS_PER_STAR).quantize(_WHOLE, rounding=ROUND_HALF_UP)
-    )
+    return int((Decimal(average_rating) * POINTS_PER_STAR).quantize(_WHOLE, rounding=ROUND_HALF_UP))
 
 
 # ---------------------------------------------------------------- reporting

@@ -42,21 +42,31 @@ def fleet(db):
 
     def build(index: int, name: str, plate: str, licence: str, cluster_name: str):
         driver_user = User.objects.create_user(
-            phone=f"+9196100{index:05d}", password=PW,
-            full_name=f"{name} Driver", role=domain.ROLE_DRIVER,
+            phone=f"+9196100{index:05d}",
+            password=PW,
+            full_name=f"{name} Driver",
+            role=domain.ROLE_DRIVER,
         )
         driver = DriverProfile.objects.create(
-            user=driver_user, licence_number=licence,
+            user=driver_user,
+            licence_number=licence,
             identity_number=f"AADHAAR-SECRET-{index:04d}",
             verification_state="VERIFIED",
         )
         vehicle = Vehicle.objects.create(
-            driver=driver, registration_number=plate, make="Tata", model="Winger",
-            colour="White", seat_capacity=10, is_cab=True, verification_state="VERIFIED",
+            driver=driver,
+            registration_number=plate,
+            make="Tata",
+            model="Winger",
+            colour="White",
+            seat_capacity=10,
+            is_cab=True,
+            verification_state="VERIFIED",
         )
         cluster = PickupCluster.objects.create(
             name=cluster_name,
-            centre_latitude=Decimal("26.900000"), centre_longitude=Decimal("75.750000"),
+            centre_latitude=Decimal("26.900000"),
+            centre_longitude=Decimal("75.750000"),
             diameter_km=Decimal("4.20"),
         )
         cab = CabAssignment.objects.create(
@@ -65,25 +75,35 @@ def fleet(db):
         students = []
         for seat in (1, 2):
             student_user = User.objects.create_user(
-                phone=f"+9196200{index}{seat:04d}", password=PW,
-                full_name=f"{name} Student {seat}", role=domain.ROLE_STUDENT,
+                phone=f"+9196200{index}{seat:04d}",
+                password=PW,
+                full_name=f"{name} Student {seat}",
+                role=domain.ROLE_STUDENT,
                 email=f"{name.lower()}{seat}@example.edu",
             )
             student = StudentProfile.objects.create(
-                user=student_user, university_id=f"MUJDRV{index}{seat:04d}",
+                user=student_user,
+                university_id=f"MUJDRV{index}{seat:04d}",
                 home_address=f"{name} Road {seat}, Jaipur",
-                home_latitude=Decimal("26.909700"), home_longitude=Decimal("75.742500"),
+                home_latitude=Decimal("26.909700"),
+                home_longitude=Decimal("75.742500"),
                 base_monthly_fee=Decimal("4000.00"),
             )
             StudentAssignment.objects.create(
-                student=student, cab_assignment=cab, pickup_sequence=seat,
+                student=student,
+                cab_assignment=cab,
+                pickup_sequence=seat,
                 distance_from_centre_km=Decimal("2.10"),
                 leg_distance_km=Decimal("0.00") if seat == 1 else Decimal("0.90"),
             )
             students.append(student)
         return {
-            "user": driver_user, "driver": driver, "vehicle": vehicle,
-            "cluster": cluster, "cab": cab, "students": students,
+            "user": driver_user,
+            "driver": driver,
+            "vehicle": vehicle,
+            "cluster": cluster,
+            "cab": cab,
+            "students": students,
         }
 
     return {
@@ -195,8 +215,12 @@ def test_each_driver_sees_only_their_own_roster(api, alfa, bravo):
 def test_the_roster_exposes_exactly_the_approved_fields(api, alfa):
     row = api.login_as(alfa["user"]).get(ROSTER).json()[0]
     assert set(row) == {
-        "full_name", "university_id", "pickup_sequence",
-        "pickup_address", "distance_from_centre_km", "leg_distance_km",
+        "full_name",
+        "university_id",
+        "pickup_sequence",
+        "pickup_address",
+        "distance_from_centre_km",
+        "leg_distance_km",
     }
 
 
@@ -225,8 +249,16 @@ def test_the_roster_never_exposes_student_coordinates(api, alfa):
 
 @pytest.mark.parametrize(
     "field",
-    ["email", "base_monthly_fee", "verification_state", "college_name",
-     "commute_weekdays", "payable_amount", "razorpay", "guardian"],
+    [
+        "email",
+        "base_monthly_fee",
+        "verification_state",
+        "college_name",
+        "commute_weekdays",
+        "payable_amount",
+        "razorpay",
+        "guardian",
+    ],
 )
 def test_the_roster_never_exposes_private_student_data(api, alfa, field):
     assert field not in as_text(api.login_as(alfa["user"]).get(ROSTER))
@@ -258,7 +290,10 @@ def test_the_route_exposes_exactly_the_approved_fields(api, alfa):
     assert set(body["cab"]) == {"label", "occupied_seats", "seat_capacity"}
     assert set(body["cluster"]) == {"name", "diameter_km"}
     assert set(body["stops"][0]) == {
-        "pickup_sequence", "full_name", "pickup_address", "leg_distance_km"
+        "pickup_sequence",
+        "full_name",
+        "pickup_address",
+        "leg_distance_km",
     }
 
 
@@ -297,15 +332,27 @@ def test_the_dashboard_exposes_exactly_the_approved_blocks(api, alfa):
     body = api.login_as(alfa["user"]).get(DASHBOARD).json()
     assert set(body) == {"driver", "cab", "performance"}
     assert set(body["driver"]) == {
-        "full_name", "licence_number", "verification_state",
-        "verification_state_label", "is_online",
+        "full_name",
+        "licence_number",
+        "verification_state",
+        "verification_state_label",
+        "is_online",
     }
     assert set(body["cab"]) == {
-        "label", "registration_number", "make", "model", "colour",
-        "occupied_seats", "seat_capacity", "cluster",
+        "label",
+        "registration_number",
+        "make",
+        "model",
+        "colour",
+        "occupied_seats",
+        "seat_capacity",
+        "cluster",
     }
     assert set(body["performance"]) == {
-        "average_rating", "ratings_count", "performance_points", "completed_rides_count"
+        "average_rating",
+        "ratings_count",
+        "performance_points",
+        "completed_rides_count",
     }
 
 
@@ -340,12 +387,15 @@ def test_a_driver_with_no_cab_sees_null_not_an_error(api, db):
 def test_performance_exposes_exactly_the_approved_fields(api, alfa):
     body = api.login_as(alfa["user"]).get(PERFORMANCE).json()
     assert set(body) == {
-        "average_rating", "ratings_count", "performance_points",
-        "completed_rides_count", "categories", "score_distribution", "recent_comments",
+        "average_rating",
+        "ratings_count",
+        "performance_points",
+        "completed_rides_count",
+        "categories",
+        "score_distribution",
+        "recent_comments",
     }
-    assert set(body["categories"]) == {
-        "punctuality", "behaviour", "safety", "driving_quality"
-    }
+    assert set(body["categories"]) == {"punctuality", "behaviour", "safety", "driving_quality"}
 
 
 def test_an_unrated_driver_reads_null_not_zero(api, alfa):
@@ -360,14 +410,24 @@ def test_performance_reflects_real_ratings(api, alfa, db):
     from engagement import ratings
 
     ride = Ride.objects.create(
-        student=alfa["students"][0], driver=alfa["driver"],
+        student=alfa["students"][0],
+        driver=alfa["driver"],
         state=domain.RIDE_COMPLETED,
-        pickup_address="a", pickup_latitude="26.84", pickup_longitude="75.56",
-        dropoff_address="b", dropoff_latitude="26.90", dropoff_longitude="75.74",
+        pickup_address="a",
+        pickup_latitude="26.84",
+        pickup_longitude="75.56",
+        dropoff_address="b",
+        dropoff_latitude="26.90",
+        dropoff_longitude="75.74",
     )
     Rating.objects.create(
-        ride=ride, rated_by=alfa["students"][0].user, rated_user=alfa["user"],
-        score=5, punctuality=5, behaviour=4, comment="Great driver.",
+        ride=ride,
+        rated_by=alfa["students"][0].user,
+        rated_user=alfa["user"],
+        score=5,
+        punctuality=5,
+        behaviour=4,
+        comment="Great driver.",
     )
     ratings.recompute_driver_performance(alfa["driver"])
 
@@ -387,13 +447,22 @@ def test_feedback_never_identifies_the_rater(api, alfa, db):
 
     rater = alfa["students"][0]
     ride = Ride.objects.create(
-        student=rater, driver=alfa["driver"], state=domain.RIDE_COMPLETED,
-        pickup_address="a", pickup_latitude="26.84", pickup_longitude="75.56",
-        dropoff_address="b", dropoff_latitude="26.90", dropoff_longitude="75.74",
+        student=rater,
+        driver=alfa["driver"],
+        state=domain.RIDE_COMPLETED,
+        pickup_address="a",
+        pickup_latitude="26.84",
+        pickup_longitude="75.56",
+        dropoff_address="b",
+        dropoff_latitude="26.90",
+        dropoff_longitude="75.74",
     )
     Rating.objects.create(
-        ride=ride, rated_by=rater.user, rated_user=alfa["user"],
-        score=2, comment="Late twice this week.",
+        ride=ride,
+        rated_by=rater.user,
+        rated_user=alfa["user"],
+        score=2,
+        comment="Late twice this week.",
     )
     ratings.recompute_driver_performance(alfa["driver"])
 
@@ -412,13 +481,22 @@ def test_another_drivers_ratings_never_appear(api, alfa, bravo, db):
     from engagement import ratings
 
     ride = Ride.objects.create(
-        student=bravo["students"][0], driver=bravo["driver"], state=domain.RIDE_COMPLETED,
-        pickup_address="a", pickup_latitude="26.84", pickup_longitude="75.56",
-        dropoff_address="b", dropoff_latitude="26.90", dropoff_longitude="75.74",
+        student=bravo["students"][0],
+        driver=bravo["driver"],
+        state=domain.RIDE_COMPLETED,
+        pickup_address="a",
+        pickup_latitude="26.84",
+        pickup_longitude="75.56",
+        dropoff_address="b",
+        dropoff_latitude="26.90",
+        dropoff_longitude="75.74",
     )
     Rating.objects.create(
-        ride=ride, rated_by=bravo["students"][0].user, rated_user=bravo["user"],
-        score=1, comment="Bravo was terrible.",
+        ride=ride,
+        rated_by=bravo["students"][0].user,
+        rated_user=bravo["user"],
+        score=1,
+        comment="Bravo was terrible.",
     )
     ratings.recompute_driver_performance(bravo["driver"])
 
@@ -434,8 +512,16 @@ def test_another_drivers_ratings_never_appear(api, alfa, bravo, db):
 @pytest.mark.parametrize("url", ALL_ENDPOINTS)
 def test_no_driver_endpoint_exposes_anything_financial(api, alfa, url):
     body = as_text(api.login_as(alfa["user"]).get(url))
-    for term in ["payable_amount", "base_fee", "base_monthly_fee", "reduction_rate",
-                 "razorpay", "fee_statement", "engine_version", "is_paid"]:
+    for term in [
+        "payable_amount",
+        "base_fee",
+        "base_monthly_fee",
+        "reduction_rate",
+        "razorpay",
+        "fee_statement",
+        "engine_version",
+        "is_paid",
+    ]:
         assert term not in body
 
 

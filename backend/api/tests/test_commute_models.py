@@ -527,15 +527,11 @@ def test_existing_rating_constraints_still_hold(db, completed_ride, student, dri
 
     # One rating per rater per ride.
     with transaction.atomic(), pytest.raises(IntegrityError):
-        Rating.objects.create(
-            ride=completed_ride, rated_by=student, rated_user=driver, score=1
-        )
+        Rating.objects.create(ride=completed_ride, rated_by=student, rated_user=driver, score=1)
 
     # And nobody rates themselves.
     with transaction.atomic(), pytest.raises(IntegrityError):
-        Rating.objects.create(
-            ride=completed_ride, rated_by=driver, rated_user=driver, score=5
-        )
+        Rating.objects.create(ride=completed_ride, rated_by=driver, rated_user=driver, score=5)
 
 
 # ------------------------------------------------- new fields on old models

@@ -1065,8 +1065,7 @@ class Command(BaseCommand):
                 f"(limit {settings.STCL_CLUSTER_MAX_PAIRWISE_KM} km)"
             )
             out.write(
-                f"  Unassigned:    {len(commute['unassigned'])} "
-                f"({', '.join(reasons) or 'none'})"
+                f"  Unassigned:    {len(commute['unassigned'])} ({', '.join(reasons) or 'none'})"
             )
             out.write(f"  Ratings:       {commute['ratings']} on completed rides")
             out.write(

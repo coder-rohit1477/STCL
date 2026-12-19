@@ -124,14 +124,10 @@ class DriverRouteView(APIView):
         driver = _driver_profile(request)
         cab = _active_cab(driver)
         if cab is None:
-            return Response(
-                {"cab": None, "cluster": None, "total_route_km": None, "stops": []}
-            )
+            return Response({"cab": None, "cluster": None, "total_route_km": None, "stops": []})
 
         seats = list(_seats(cab))
-        total = clustering.route_distance_km(
-            [_Leg(seat.leg_distance_km) for seat in seats]
-        )
+        total = clustering.route_distance_km([_Leg(seat.leg_distance_km) for seat in seats])
         return Response(
             {
                 "cab": {

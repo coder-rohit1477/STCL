@@ -187,9 +187,7 @@ class CabAssignment(TimeStampedModel):
     cluster = models.ForeignKey(
         PickupCluster, on_delete=models.CASCADE, related_name="cab_assignments"
     )
-    vehicle = models.ForeignKey(
-        Vehicle, on_delete=models.PROTECT, related_name="cab_assignments"
-    )
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, related_name="cab_assignments")
     driver = models.ForeignKey(
         DriverProfile, on_delete=models.PROTECT, related_name="cab_assignments"
     )
@@ -248,7 +246,7 @@ class CabAssignment(TimeStampedModel):
 
     @property
     def occupancy_label(self) -> str:
-        """"7 / 10" — the figure the driver and admin dashboards show."""
+        """ "7 / 10" — the figure the driver and admin dashboards show."""
         return f"{self.occupied_seats} / {self.seat_capacity}"
 
 
@@ -352,9 +350,7 @@ class StudentAbsence(TimeStampedModel):
     rather than rejected here.
     """
 
-    student = models.ForeignKey(
-        StudentProfile, on_delete=models.CASCADE, related_name="absences"
-    )
+    student = models.ForeignKey(StudentProfile, on_delete=models.CASCADE, related_name="absences")
     start_date = models.DateField()
     end_date = models.DateField()
     reason = models.CharField(max_length=200, blank=True)
@@ -464,9 +460,7 @@ class MonthlyFeeStatement(TimeStampedModel):
                 fields=["student", "-period_year", "-period_month"],
                 name="statement_student_period_idx",
             ),
-            models.Index(
-                fields=["period_year", "period_month"], name="statement_period_idx"
-            ),
+            models.Index(fields=["period_year", "period_month"], name="statement_period_idx"),
         ]
 
     def __str__(self) -> str:

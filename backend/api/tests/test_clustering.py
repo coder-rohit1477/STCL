@@ -61,9 +61,7 @@ def keysets(clusters) -> list[list[str]]:
 
 
 def build(members, *, max_pairwise_km=SIX_KM, max_size=10):
-    return clustering.build_clusters(
-        members, max_pairwise_km=max_pairwise_km, max_size=max_size
-    )
+    return clustering.build_clusters(members, max_pairwise_km=max_pairwise_km, max_size=max_size)
 
 
 # ------------------------------------------------------------------ the helper
@@ -362,9 +360,7 @@ def test_legs_match_the_distance_between_consecutive_stops():
 def test_distance_from_centre_is_measured_from_the_cluster_centre():
     cluster = build(line(0, 2, 4))[0]
     for stop in sequence(cluster):
-        assert stop.distance_from_centre_km == geo.haversine_km(
-            cluster.centre, stop.member.point
-        )
+        assert stop.distance_from_centre_km == geo.haversine_km(cluster.centre, stop.member.point)
 
 
 def test_sequencing_is_stable_across_runs():

@@ -55,44 +55,66 @@ def portal(db):
 
     def build(index: int, name: str, plate: str, licence: str, cluster_name: str):
         driver_user = User.objects.create_user(
-            phone=f"+9197200{index:05d}", password=PASSWORD,
-            full_name=f"{name} Driver", role=domain.ROLE_DRIVER,
+            phone=f"+9197200{index:05d}",
+            password=PASSWORD,
+            full_name=f"{name} Driver",
+            role=domain.ROLE_DRIVER,
         )
         driver = DriverProfile.objects.create(
-            user=driver_user, licence_number=licence,
-            verification_state="VERIFIED", average_rating=Decimal("4.60"),
+            user=driver_user,
+            licence_number=licence,
+            verification_state="VERIFIED",
+            average_rating=Decimal("4.60"),
         )
         vehicle = Vehicle.objects.create(
-            driver=driver, registration_number=plate, make="Tata", model="Winger",
-            colour="White", seat_capacity=10, is_cab=True, verification_state="VERIFIED",
+            driver=driver,
+            registration_number=plate,
+            make="Tata",
+            model="Winger",
+            colour="White",
+            seat_capacity=10,
+            is_cab=True,
+            verification_state="VERIFIED",
         )
         cluster = PickupCluster.objects.create(
             name=cluster_name,
-            centre_latitude=Decimal("26.900000"), centre_longitude=Decimal("75.750000"),
+            centre_latitude=Decimal("26.900000"),
+            centre_longitude=Decimal("75.750000"),
             diameter_km=Decimal("4.20"),
         )
         cab = CabAssignment.objects.create(
             cluster=cluster, vehicle=vehicle, driver=driver, label=f"Cab {index:02d}"
         )
         student_user = User.objects.create_user(
-            phone=f"+9198200{index:05d}", password=PASSWORD,
-            full_name=f"{name} Student", role=domain.ROLE_STUDENT,
+            phone=f"+9198200{index:05d}",
+            password=PASSWORD,
+            full_name=f"{name} Student",
+            role=domain.ROLE_STUDENT,
             email=f"{name.lower()}@example.edu",
         )
         student = StudentProfile.objects.create(
-            user=student_user, university_id=f"MUJPORTAL{index:04d}",
+            user=student_user,
+            university_id=f"MUJPORTAL{index:04d}",
             college_name="Manipal University Jaipur",
             home_address=f"{name} Road, Jaipur",
-            home_latitude=Decimal("26.909700"), home_longitude=Decimal("75.742500"),
+            home_latitude=Decimal("26.909700"),
+            home_longitude=Decimal("75.742500"),
             verification_state="VERIFIED",
         )
         StudentAssignment.objects.create(
-            student=student, cab_assignment=cab, pickup_sequence=1,
-            distance_from_centre_km=Decimal("2.10"), leg_distance_km=Decimal("0.90"),
+            student=student,
+            cab_assignment=cab,
+            pickup_sequence=1,
+            distance_from_centre_km=Decimal("2.10"),
+            leg_distance_km=Decimal("0.90"),
         )
         return {
-            "user": student_user, "student": student, "driver": driver,
-            "vehicle": vehicle, "cab": cab, "cluster": cluster,
+            "user": student_user,
+            "student": student,
+            "driver": driver,
+            "vehicle": vehicle,
+            "cab": cab,
+            "cluster": cluster,
         }
 
     return {
@@ -113,37 +135,73 @@ def bob(portal):
 
 def make_statement(student, *, year=2026, month=11, payable="2000.00", breakdown=None):
     return MonthlyFeeStatement.objects.create(
-        student=student, period_year=year, period_month=month,
-        base_fee=Decimal("4000.00"), reduction_rate=Decimal("0.500"),
-        reduction_reason="EXTENDED_ABSENCE", payable_amount=Decimal(payable),
+        student=student,
+        period_year=year,
+        period_month=month,
+        base_fee=Decimal("4000.00"),
+        reduction_rate=Decimal("0.500"),
+        reduction_reason="EXTENDED_ABSENCE",
+        payable_amount=Decimal(payable),
         breakdown=breakdown if breakdown is not None else SAMPLE_BREAKDOWN,
     )
 
 
 SAMPLE_BREAKDOWN = {
     "engine_version": "v1",
-    "period": {"year": 2026, "month": 11, "days_in_month": 30,
-               "first_day": "2026-11-01", "last_day": "2026-11-30"},
-    "schedule": {"commute_weekdays": ["MON", "TUE", "WED", "THU", "FRI"],
-                 "source": "INSTITUTION_DEFAULT", "scheduled_commute_days": 21},
-    "college_holidays": {"calendar_days": 3, "threshold_days": 14,
-                         "ranges": [{"name": "Diwali", "start": "2026-11-20",
-                                     "end": "2026-11-22"}]},
-    "absences": {"missed_commute_days": 9, "longest_run_commute_days": 9,
-                 "threshold_commute_days": 7, "runs": [9],
-                 "ranges": [{"start": "2026-11-03", "end": "2026-11-13"}]},
+    "period": {
+        "year": 2026,
+        "month": 11,
+        "days_in_month": 30,
+        "first_day": "2026-11-01",
+        "last_day": "2026-11-30",
+    },
+    "schedule": {
+        "commute_weekdays": ["MON", "TUE", "WED", "THU", "FRI"],
+        "source": "INSTITUTION_DEFAULT",
+        "scheduled_commute_days": 21,
+    },
+    "college_holidays": {
+        "calendar_days": 3,
+        "threshold_days": 14,
+        "ranges": [{"name": "Diwali", "start": "2026-11-20", "end": "2026-11-22"}],
+    },
+    "absences": {
+        "missed_commute_days": 9,
+        "longest_run_commute_days": 9,
+        "threshold_commute_days": 7,
+        "runs": [9],
+        "ranges": [{"start": "2026-11-03", "end": "2026-11-13"}],
+    },
     "rules": [
-        {"code": "PERSONAL_SHORT_HOLIDAY", "fired": False, "rate": "0.000",
-         "because": "the longest absence was 9 commute days"},
-        {"code": "EXTENDED_ABSENCE", "fired": True, "rate": "0.500",
-         "because": "9 consecutive scheduled commute days missed, more than 7"},
-        {"code": "COLLEGE_HOLIDAY", "fired": False, "rate": "0.000",
-         "because": "3 college holiday days, not more than 14"},
+        {
+            "code": "PERSONAL_SHORT_HOLIDAY",
+            "fired": False,
+            "rate": "0.000",
+            "because": "the longest absence was 9 commute days",
+        },
+        {
+            "code": "EXTENDED_ABSENCE",
+            "fired": True,
+            "rate": "0.500",
+            "because": "9 consecutive scheduled commute days missed, more than 7",
+        },
+        {
+            "code": "COLLEGE_HOLIDAY",
+            "fired": False,
+            "rate": "0.000",
+            "because": "3 college holiday days, not more than 14",
+        },
     ],
-    "composition": {"method": "MAXIMUM", "applied_rate": "0.500",
-                    "applied_reason": "EXTENDED_ABSENCE"},
-    "amounts": {"base_fee": "4000.00", "base_fee_source": "INSTITUTION_DEFAULT",
-                "payable_amount": "2000.00"},
+    "composition": {
+        "method": "MAXIMUM",
+        "applied_rate": "0.500",
+        "applied_reason": "EXTENDED_ABSENCE",
+    },
+    "amounts": {
+        "base_fee": "4000.00",
+        "base_fee_source": "INSTITUTION_DEFAULT",
+        "payable_amount": "2000.00",
+    },
 }
 
 
@@ -192,8 +250,10 @@ def test_a_guardian_cannot_reach_the_student_endpoints(api, guardian_user, alice
 def test_a_student_account_with_no_profile_is_refused_not_crashed(api, db, url):
     """A broken account is a 403, never a 500."""
     orphan = User.objects.create_user(
-        phone="+919899000001", password=PASSWORD,
-        full_name="Profileless", role=domain.ROLE_STUDENT,
+        phone="+919899000001",
+        password=PASSWORD,
+        full_name="Profileless",
+        role=domain.ROLE_STUDENT,
     )
     assert api.login_as(orphan).get(url).status_code == 403
 
@@ -263,8 +323,14 @@ def test_each_student_sees_only_their_own_everything(api, alice, bob):
 
 
 ABUSE_PARAMS = [
-    "student_id", "user_id", "profile_id", "university_id", "student",
-    "id", "pk", "public_id",
+    "student_id",
+    "user_id",
+    "profile_id",
+    "university_id",
+    "student",
+    "id",
+    "pk",
+    "public_id",
 ]
 
 
@@ -312,9 +378,18 @@ def test_several_abuse_parameters_at_once_change_nothing(api, alice, bob):
 def test_the_profile_exposes_exactly_the_approved_fields(api, alice):
     body = api.login_as(alice["user"]).get(PROFILE).json()
     assert set(body) == {
-        "id", "university_id", "full_name", "phone", "email", "college_name",
-        "home_address", "verification_state", "verification_state_label",
-        "commute_weekdays", "commute_weekdays_source", "created_at",
+        "id",
+        "university_id",
+        "full_name",
+        "phone",
+        "email",
+        "college_name",
+        "home_address",
+        "verification_state",
+        "verification_state_label",
+        "commute_weekdays",
+        "commute_weekdays_source",
+        "created_at",
     }
 
 
@@ -335,8 +410,15 @@ def test_home_coordinates_are_absent_from_the_profile(api, alice):
 
 def test_account_internals_are_absent_from_the_profile(api, alice):
     body = api.login_as(alice["user"]).get(PROFILE).json()
-    for field in ("password", "is_staff", "is_superuser", "is_active",
-                  "base_monthly_fee", "pk", "user"):
+    for field in (
+        "password",
+        "is_staff",
+        "is_superuser",
+        "is_active",
+        "base_monthly_fee",
+        "pk",
+        "user",
+    ):
         assert field not in body
 
 
@@ -368,8 +450,13 @@ def test_the_commute_shows_the_students_seat(api, alice):
 def test_the_commute_exposes_exactly_the_approved_blocks(api, alice):
     body = api.login_as(alice["user"]).get(COMMUTE).json()["assignment"]
     assert set(body) == {
-        "pickup_sequence", "distance_from_centre_km", "leg_distance_km",
-        "cluster", "cab", "driver", "vehicle",
+        "pickup_sequence",
+        "distance_from_centre_km",
+        "leg_distance_km",
+        "cluster",
+        "cab",
+        "driver",
+        "vehicle",
     }
     assert set(body["cluster"]) == {"name", "diameter_km"}
     assert set(body["cab"]) == {"label", "occupied_seats", "seat_capacity"}
@@ -395,14 +482,14 @@ def test_occupancy_is_a_count_never_a_roster(api, alice, bob):
     """A student learns their cab is 2/10 full, never who the others are."""
     second = StudentProfile.objects.create(
         user=User.objects.create_user(
-            phone="+919899000077", password=PASSWORD,
-            full_name="Hidden Passenger", role=domain.ROLE_STUDENT,
+            phone="+919899000077",
+            password=PASSWORD,
+            full_name="Hidden Passenger",
+            role=domain.ROLE_STUDENT,
         ),
         university_id="MUJHIDDEN001",
     )
-    StudentAssignment.objects.create(
-        student=second, cab_assignment=alice["cab"], pickup_sequence=2
-    )
+    StudentAssignment.objects.create(student=second, cab_assignment=alice["cab"], pickup_sequence=2)
 
     response = api.login_as(alice["user"]).get(COMMUTE)
     body = response.json()["assignment"]
@@ -418,8 +505,10 @@ def test_a_student_with_no_seat_gets_null_and_two_hundred(api, db):
     """F-5: having no cab is a state, not an error."""
     lonely = StudentProfile.objects.create(
         user=User.objects.create_user(
-            phone="+919899000002", password=PASSWORD,
-            full_name="Unseated", role=domain.ROLE_STUDENT,
+            phone="+919899000002",
+            password=PASSWORD,
+            full_name="Unseated",
+            role=domain.ROLE_STUDENT,
         ),
         university_id="MUJUNSEAT001",
     )
@@ -446,8 +535,16 @@ def test_the_driver_licence_number_is_absent_from_the_commute(api, alice):
 
 @pytest.mark.parametrize(
     "field",
-    ["licence_number", "identity_number", "verification_state", "rejection_reason",
-     "performance_points", "ratings_count", "is_online", "documents_submitted_at"],
+    [
+        "licence_number",
+        "identity_number",
+        "verification_state",
+        "rejection_reason",
+        "performance_points",
+        "ratings_count",
+        "is_online",
+        "documents_submitted_at",
+    ],
 )
 def test_driver_internals_are_absent_from_the_commute(api, alice, field):
     assert field not in as_text(api.login_as(alice["user"]).get(COMMUTE))
@@ -471,9 +568,9 @@ def test_the_ride_payload_no_longer_carries_the_licence_number(api, student, com
 
 
 def test_the_ride_payload_still_carries_what_a_passenger_needs(api, student, completed_ride):
-    driver = api.login_as(student).get(
-        f"/api/v1/rides/{completed_ride.public_id}/"
-    ).json()["driver"]
+    driver = (
+        api.login_as(student).get(f"/api/v1/rides/{completed_ride.public_id}/").json()["driver"]
+    )
     assert set(driver) == {"full_name", "phone", "average_rating"}
 
 
@@ -493,10 +590,20 @@ def test_the_statement_exposes_exactly_the_approved_fields(api, alice):
     make_statement(alice["student"])
     body = api.login_as(alice["user"]).get(FEES).json()[0]
     assert set(body) == {
-        "id", "period_year", "period_month", "period_label", "base_fee",
-        "reduction_rate", "reduction_reason", "reduction_reason_label",
-        "payable_amount", "is_reduced", "is_paid", "computed_at",
-        "breakdown", "payments",
+        "id",
+        "period_year",
+        "period_month",
+        "period_label",
+        "base_fee",
+        "reduction_rate",
+        "reduction_reason",
+        "reduction_reason_label",
+        "payable_amount",
+        "is_reduced",
+        "is_paid",
+        "computed_at",
+        "breakdown",
+        "payments",
     }
 
 
@@ -519,7 +626,9 @@ def test_statements_come_back_newest_first(api, alice):
     body = api.login_as(alice["user"]).get(FEES).json()
 
     assert [(s["period_year"], s["period_month"]) for s in body] == [
-        (2026, 11), (2026, 9), (2025, 12)
+        (2026, 11),
+        (2026, 9),
+        (2025, 12),
     ]
 
 
@@ -564,8 +673,13 @@ def test_the_breakdown_exposes_exactly_the_approved_blocks(api, alice):
     make_statement(alice["student"])
     breakdown = api.login_as(alice["user"]).get(FEES).json()[0]["breakdown"]
     assert set(breakdown) == {
-        "period", "schedule", "college_holidays", "absences",
-        "rules", "composition", "amounts",
+        "period",
+        "schedule",
+        "college_holidays",
+        "absences",
+        "rules",
+        "composition",
+        "amounts",
     }
 
 
@@ -590,7 +704,9 @@ def test_every_rule_is_shown_with_its_reason(api, alice):
     rules = api.login_as(alice["user"]).get(FEES).json()[0]["breakdown"]["rules"]
 
     assert [r["code"] for r in rules] == [
-        "PERSONAL_SHORT_HOLIDAY", "EXTENDED_ABSENCE", "COLLEGE_HOLIDAY"
+        "PERSONAL_SHORT_HOLIDAY",
+        "EXTENDED_ABSENCE",
+        "COLLEGE_HOLIDAY",
     ]
     assert all(set(r) == {"code", "fired", "rate", "because"} for r in rules)
     assert next(r for r in rules if r["code"] == "EXTENDED_ABSENCE")["fired"] is True
@@ -657,23 +773,44 @@ def test_a_payment_exposes_exactly_the_approved_fields(api, alice):
     payment = api.login_as(alice["user"]).get(FEES).json()[0]["payments"][0]
 
     assert set(payment) == {
-        "id", "amount", "currency", "method", "method_label", "state",
-        "state_label", "reference", "is_sandbox", "failure_reason",
-        "created_at", "paid_at", "refunded_at",
+        "id",
+        "amount",
+        "currency",
+        "method",
+        "method_label",
+        "state",
+        "state_label",
+        "reference",
+        "is_sandbox",
+        "failure_reason",
+        "created_at",
+        "paid_at",
+        "refunded_at",
     }
 
 
 @pytest.mark.parametrize(
     "field",
-    ["razorpay_order_id", "razorpay_payment_id", "razorpay_signature",
-     "provider", "verified_at", "updated_at", "statement", "amount_minor"],
+    [
+        "razorpay_order_id",
+        "razorpay_payment_id",
+        "razorpay_signature",
+        "provider",
+        "verified_at",
+        "updated_at",
+        "statement",
+        "amount_minor",
+    ],
 )
 def test_payment_internals_are_absent(api, alice, field):
     statement = make_statement(alice["student"])
     FeePayment.objects.create(
-        statement=statement, amount=Decimal("2000.00"),
-        razorpay_order_id="order_sbx_LEAKME", razorpay_payment_id="pay_LEAKME",
-        razorpay_signature="deadbeefsignature", provider="SANDBOX",
+        statement=statement,
+        amount=Decimal("2000.00"),
+        razorpay_order_id="order_sbx_LEAKME",
+        razorpay_payment_id="pay_LEAKME",
+        razorpay_signature="deadbeefsignature",
+        provider="SANDBOX",
     )
     assert field not in as_text(api.login_as(alice["user"]).get(FEES))
 
@@ -682,8 +819,10 @@ def test_no_gateway_material_appears_anywhere_in_the_response(api, alice):
     """A substring scan, in case a field is nested somewhere unexpected."""
     statement = make_statement(alice["student"])
     FeePayment.objects.create(
-        statement=statement, amount=Decimal("2000.00"),
-        razorpay_order_id="order_sbx_LEAKME", razorpay_payment_id="pay_LEAKME",
+        statement=statement,
+        amount=Decimal("2000.00"),
+        razorpay_order_id="order_sbx_LEAKME",
+        razorpay_payment_id="pay_LEAKME",
         razorpay_signature="deadbeefsignature",
     )
     body = as_text(api.login_as(alice["user"]).get(FEES))

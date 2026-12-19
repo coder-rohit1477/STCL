@@ -527,9 +527,7 @@ def verify() -> list[str]:
             .select_related("student")
             .order_by("pickup_sequence")
         )
-        points = [
-            (seat.student.home_latitude, seat.student.home_longitude) for seat in seats
-        ]
+        points = [(seat.student.home_latitude, seat.student.home_longitude) for seat in seats]
 
         widest = geo.max_pairwise_km(points)
         if widest > config["max_pairwise_km"]:

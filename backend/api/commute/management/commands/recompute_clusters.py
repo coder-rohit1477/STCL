@@ -65,9 +65,7 @@ class Command(BaseCommand):
         self.stdout.write(f"fingerprint {result.fingerprint[:16]}…")
         if result.changed:
             self.stdout.write(
-                "Would rewrite rows."
-                if dry_run
-                else self.style.SUCCESS("Rows rewritten.")
+                "Would rewrite rows." if dry_run else self.style.SUCCESS("Rows rewritten.")
             )
         else:
             self.stdout.write("Unchanged since the last run — no rows were touched.")

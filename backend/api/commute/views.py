@@ -134,8 +134,6 @@ class StudentCurrentFeeView(APIView):
         return Response(
             {
                 "period": {"year": today.year, "month": today.month},
-                "statement": (
-                    StudentFeeStatementSerializer(statement).data if statement else None
-                ),
+                "statement": (StudentFeeStatementSerializer(statement).data if statement else None),
             }
         )

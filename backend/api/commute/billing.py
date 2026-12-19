@@ -248,9 +248,7 @@ def _supersede_open_payments(statement: MonthlyFeeStatement, *, previous: Decima
     the reason names both amounts so the record explains itself.
     """
     superseded = 0
-    open_payments = statement.payments.select_for_update().filter(
-        state=domain.PAYMENT_PENDING
-    )
+    open_payments = statement.payments.select_for_update().filter(state=domain.PAYMENT_PENDING)
     for payment in open_payments:
         payment.transition_to(
             domain.PAYMENT_FAILED,
@@ -472,8 +470,8 @@ def verify_fee_payment(
     rejection: str | None = None
 
     with transaction.atomic():
-        payment = FeePayment.objects.select_for_update().select_related("statement").get(
-            pk=payment_id
+        payment = (
+            FeePayment.objects.select_for_update().select_related("statement").get(pk=payment_id)
         )
 
         if payment.state != domain.PAYMENT_PENDING:
@@ -500,9 +498,7 @@ def verify_fee_payment(
         else:
             if method:
                 payment.method = method
-            payment.save(
-                update_fields=["razorpay_payment_id", "razorpay_signature", "method"]
-            )
+            payment.save(update_fields=["razorpay_payment_id", "razorpay_signature", "method"])
             payment.transition_to(domain.PAYMENT_PAID)
 
     if rejection is not None:

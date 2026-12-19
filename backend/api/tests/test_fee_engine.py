@@ -362,9 +362,7 @@ def test_a_month_entirely_shut_is_halved_not_zeroed():
 
 
 def test_an_absence_outside_the_month_is_ignored():
-    result = fees.compute(
-        inputs(absences=[(date(2026, 9, 1), date(2026, 9, 30))])
-    )
+    result = fees.compute(inputs(absences=[(date(2026, 9, 1), date(2026, 9, 30))]))
     assert result.breakdown["absences"]["missed_commute_days"] == 0
     assert result.payable_amount == FULL
 
