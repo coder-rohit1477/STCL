@@ -10,6 +10,8 @@ import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import '../verification/driver_documents_screen.dart';
 import '../verification/verification_controller.dart';
+import 'commute/driver_commute_screen.dart';
+import 'commute/driver_ratings_screen.dart';
 import 'driver_active_ride_screen.dart';
 import 'ride_request_details_screen.dart';
 import 'ride_requests_screen.dart';
@@ -93,6 +95,33 @@ class _DriverHomeState extends State<DriverHome> {
           ],
 
           const _AvailabilityCard(),
+          const SizedBox(height: 12),
+          // The daily commute cab is a driver's regular work, apart from the
+          // one-off ride requests below, so it gets its own entry.
+          Card(
+            margin: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  key: const Key('open-commute-tile'),
+                  leading: const Icon(Icons.directions_bus_outlined),
+                  title: const Text('My commute'),
+                  subtitle: const Text('Your cab, students and morning run'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _open(const DriverCommuteScreen()),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('open-ratings-home-tile'),
+                  leading: const Icon(Icons.star_outline),
+                  title: const Text('My ratings'),
+                  subtitle: const Text('How students rate your rides'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _open(const DriverRatingsScreen()),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 20),
 
           // Active work first — a driver mid-ride should not hunt for it.

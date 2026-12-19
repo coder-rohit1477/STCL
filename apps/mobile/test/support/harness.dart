@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:stcl_mobile/features/auth/session.dart';
 import 'package:stcl_mobile/features/complaints/complaints_controller.dart';
 import 'package:stcl_mobile/features/complaints/complaints_repository.dart';
+import 'package:stcl_mobile/features/driver/commute/commute_controller.dart';
+import 'package:stcl_mobile/features/driver/commute/commute_repository.dart';
 import 'package:stcl_mobile/features/guardian/guardian_controller.dart';
 import 'package:stcl_mobile/features/guardian/guardian_repository.dart';
 import 'package:stcl_mobile/features/notifications/notifications_controller.dart';
@@ -33,6 +35,8 @@ typedef Controllers = ({
   SubscriptionsController subscriptions,
   VerificationController verification,
   ComplaintsController complaints,
+  DriverCommuteController commute,
+  DriverPerformanceController performance,
 });
 
 /// Pump a single screen with the ride controllers wired to [fake].
@@ -64,6 +68,9 @@ Future<Controllers> pumpScreen(
   final complaintsController = ComplaintsController(
     ComplaintsRepository(client),
   );
+  final commuteRepository = CommuteRepository(client);
+  final commuteController = DriverCommuteController(commuteRepository);
+  final performanceController = DriverPerformanceController(commuteRepository);
 
   // The tracking controller owns a periodic timer, and the test framework fails
   // a test that leaves one pending. Disposing it here cancels the timer no
@@ -86,6 +93,8 @@ Future<Controllers> pumpScreen(
         ChangeNotifierProvider.value(value: subscriptionsController),
         ChangeNotifierProvider.value(value: verificationController),
         ChangeNotifierProvider.value(value: complaintsController),
+        ChangeNotifierProvider.value(value: commuteController),
+        ChangeNotifierProvider.value(value: performanceController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -105,6 +114,8 @@ Future<Controllers> pumpScreen(
     subscriptions: subscriptionsController,
     verification: verificationController,
     complaints: complaintsController,
+    commute: commuteController,
+    performance: performanceController,
   );
 }
 
