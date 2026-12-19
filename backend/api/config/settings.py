@@ -11,6 +11,8 @@ import os
 from decimal import Decimal
 from pathlib import Path
 
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -47,9 +49,26 @@ def env_list(key: str, default: str = "") -> list[str]:
 
 
 # ---------------------------------------------------------------- core
-SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me-before-any-real-deployment")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+# Safe by default: DEBUG is off unless the environment turns it on. Local
+# development gets DJANGO_DEBUG=True from .env.example, so nothing changes there.
+_DEV_SECRET_KEY = "dev-only-insecure-key-change-me-before-any-real-deployment"
+DEBUG = env_bool("DJANGO_DEBUG", False)
+SECRET_KEY = env("DJANGO_SECRET_KEY", _DEV_SECRET_KEY)
+if not DEBUG and SECRET_KEY == _DEV_SECRET_KEY:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is off. For local "
+        "development copy backend/api/.env.example to backend/api/.env."
+    )
+
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0")
+# Render publishes the service's own hostname; trusting it means a deploy does
+# not need its URL typed in by hand before the first request can succeed.
+if _render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.append(_render_host)
+
+# Origins Django's own forms (django-admin) accept POSTs from, e.g.
+# https://stcl-api.onrender.com. The JSON API uses JWTs and is unaffected.
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -85,6 +104,15 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+# Production serves static files from the app server, straight after
+# SecurityMiddleware. Development has runserver for that and no collected
+# STATIC_ROOT, which WhiteNoise would warn about on every request.
+if not DEBUG:
+    MIDDLEWARE.insert(
+        MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1,
+        "whitenoise.middleware.WhiteNoiseMiddleware",
+    )
+
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
@@ -105,17 +133,28 @@ TEMPLATES = [
 ]
 
 # ---------------------------------------------------------------- database
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("POSTGRES_DB", "stcl_dev"),
-        "USER": env("POSTGRES_USER", "stcl"),
-        "PASSWORD": env("POSTGRES_PASSWORD", "stcl"),
-        "HOST": env("POSTGRES_HOST", "localhost"),
-        "PORT": env("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
+# A hosted database hands out one DATABASE_URL (Neon, Render, Heroku-style).
+# Without one, the individual POSTGRES_* variables describe the local server.
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {
+        "default": dj_database_url.parse(
+            os.environ["DATABASE_URL"], conn_max_age=60, conn_health_checks=True
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("POSTGRES_DB", "stcl_dev"),
+            "USER": env("POSTGRES_USER", "stcl"),
+            # No default: a password comes from .env, never from source. The
+            # Docker and CI databases use trust auth and need none.
+            "PASSWORD": env("POSTGRES_PASSWORD", ""),
+            "HOST": env("POSTGRES_HOST", "localhost"),
+            "PORT": env("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": 60,
+        }
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "accounts.User"
@@ -137,6 +176,31 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "mediafiles"
+
+# WhiteNoise serves django-admin's and Swagger UI's assets from the app server,
+# compressed. Not the manifest variant: that one fails any request that renders
+# a template before `collectstatic` has run, which includes the test suite.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+
+# ---------------------------------------------------------------- transport security
+# Only when DEBUG is off: the development server speaks plain HTTP. The hosting
+# platform terminates TLS at its proxy and forwards the original scheme in
+# X-Forwarded-Proto, which is the header trusted here.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
+    # The platform's health probe calls the container directly over HTTP; a
+    # redirect there would read as an outage.
+    SECURE_REDIRECT_EXEMPT = [r"^api/v1/health/$"]
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # One hour to start: long enough to matter, short enough to back out of.
+    SECURE_HSTS_SECONDS = int(env("DJANGO_SECURE_HSTS_SECONDS", "3600"))
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
 
 # ---------------------------------------------------------------- DRF / auth
 REST_FRAMEWORK = {
