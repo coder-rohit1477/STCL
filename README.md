@@ -114,6 +114,12 @@ and enforces HTTPS, HSTS and secure cookies; CI builds the image and checks each
 of those on every PR. Setup, settings and known limits:
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+**Operating it.** Every response carries an `X-Request-ID` that also appears on
+its JSON access-log line and its Sentry report (optional, off without a DSN), so
+a single failed request can be traced end to end. Sign-in is rate limited per
+client IP **and** per account, registration and token refresh per IP, with
+counters shared across workers in the database cache.
+
 ### Ports
 
 | Service | URL |

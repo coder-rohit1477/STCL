@@ -157,6 +157,12 @@ jobs:
           curl -fsS -o /dev/null -H 'X-Forwarded-Proto: https' \
             localhost:8000/static/admin/css/base.css
 
+          echo "responses carry a request id, and the access log is JSON with it"
+          rid=$(curl -fsS -D - -o /dev/null -H 'X-Forwarded-Proto: https' \
+            localhost:8000/api/schema/ | tr -d '\r' | awk -F': ' 'tolower($1)=="x-request-id"{print $2}')
+          test -n "$rid"
+          docker logs api 2>&1 | grep '"logger": "stcl.access"' | grep -q "$rid"
+
           echo "an unknown Host is refused"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' \
             -H 'X-Forwarded-Proto: https' localhost:8000/api/v1/health/)" = 400
