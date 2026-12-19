@@ -14,6 +14,7 @@ from console.views import (
     AdminDriverDetailView,
     AdminDriverListView,
     AdminDriverRejectView,
+    AdminFeePaymentListView,
     AdminLoginView,
     AdminPaymentListView,
     AdminRideDetailView,
@@ -60,4 +61,5 @@ urlpatterns = [
     ),
     # Payments — read-only. There is no admin write path to a payment.
     path("admin/payments/", AdminPaymentListView.as_view(), name="admin-payments"),
+    path("admin/fee-payments/", AdminFeePaymentListView.as_view(), name="admin-fee-payments"),
 ]

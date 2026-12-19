@@ -25,6 +25,7 @@ from accounts import verification
 from accounts.serializers import DriverProfileSerializer, UserSerializer
 from console import services
 from console.serializers import (
+    AdminFeePaymentSerializer,
     AdminLoginSerializer,
     AdminPaymentSerializer,
     AdminRideDetailSerializer,
@@ -366,6 +367,25 @@ class AdminPaymentListView(ListAPIView):
     def get_queryset(self):
         state = _state_filter(self.request.query_params.get("state"), "paymentStates")
         return services.payments(state=state)[:PAGE_LIMIT]
+
+
+class AdminFeePaymentListView(ListAPIView):
+    """The monthly-fee ledger. **Read-only**, for the same reason as payments."""
+
+    permission_classes = [IsAdminRole]
+    serializer_class = AdminFeePaymentSerializer
+    pagination_class = None
+
+    @extend_schema(
+        parameters=[OpenApiParameter("state", str, description="A payment state")],
+        summary="List monthly-fee payments (admin, read-only)",
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        state = _state_filter(self.request.query_params.get("state"), "paymentStates")
+        return services.fee_payments(state=state)[:PAGE_LIMIT]
 
 
 # ------------------------------------------------------------------ helpers

@@ -303,3 +303,22 @@ class StudentFeeStatementSerializer(serializers.Serializer):
     def get_payments(self, statement) -> list[dict]:
         payments = statement.payments.all().order_by("created_at", "pk")
         return StudentFeePaymentSerializer(payments, many=True).data
+
+
+class FeePaymentOrderSerializer(serializers.Serializer):
+    """What a client needs to open a checkout for one statement.
+
+    `public_key` is the gateway's publishable key; the secret never appears.
+    `demo_completion_available` is true only with the sandbox provider, and is
+    what tells the portal to offer a test completion instead of a real checkout.
+    """
+
+    payment = StudentFeePaymentSerializer()
+    order_id = serializers.CharField()
+    amount_minor = serializers.IntegerField()
+    currency = serializers.CharField()
+    public_key = serializers.CharField()
+    provider = serializers.CharField()
+    is_sandbox = serializers.BooleanField()
+    demo_completion_available = serializers.BooleanField()
+    period_label = serializers.CharField()
