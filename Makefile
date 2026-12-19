@@ -13,7 +13,7 @@ PG_BIN := /opt/homebrew/opt/postgresql@18/bin
 .PHONY: help setup setup-backend setup-admin setup-mobile backend admin \
         test test-all test-backend test-admin test-mobile lint lint-backend \
         lint-admin lint-mobile lint-scripts format migrate migrations \
-        superuser gen \
+        superuser gen mobile-web \
         verify-phase3 verify-phase4 verify-phase5 verify-phase6 \
         verify-all demo-reset docker-up docker-seed docker-down docker-logs \
         gen-check clean
@@ -74,6 +74,11 @@ test-admin: ## Run admin tests
 
 test-mobile: ## Run Flutter tests (requires the Flutter SDK)
 	@cd $(MOBILE) && flutter test
+
+mobile-web: ## Build the Flutter app for the browser and serve it on :5180
+	@cd $(MOBILE) && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=$${API_BASE_URL:-http://127.0.0.1:8000/api/v1}
+	@echo "STCL app: http://localhost:5180  (Ctrl+C to stop)"
+	@cd $(MOBILE)/build/web && python3 -m http.server 5180 --bind 127.0.0.1
 
 lint: lint-backend lint-scripts lint-admin lint-mobile ## Lint everything
 

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -142,9 +141,10 @@ class ApiClient {
           ),
         _ => await _http.get(uri, headers: _headers),
       };
-    } on SocketException catch (error) {
-      throw NetworkException(error);
     } on http.ClientException catch (error) {
+      // Covers an unreachable server on every platform: package:http wraps a
+      // native SocketException in a ClientException, and the browser client
+      // throws one directly. Not importing dart:io keeps the web build working.
       throw NetworkException(error);
     }
 

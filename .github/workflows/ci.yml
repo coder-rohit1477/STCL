@@ -206,3 +206,12 @@ jobs:
       - name: Tests
         working-directory: apps/mobile
         run: flutter test
+
+      # The app also ships as a web build (`make mobile-web`), which is the
+      # only way to run it on a machine without an Android or iOS toolchain.
+      # Building it here keeps anything browser-incompatible (a `dart:io`
+      # import, say) from landing unnoticed. The job keeps its name: it is a
+      # required check on `main`.
+      - name: Web build compiles
+        working-directory: apps/mobile
+        run: flutter build web --release --no-web-resources-cdn
