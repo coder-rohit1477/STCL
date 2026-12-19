@@ -30,8 +30,23 @@ createdb -O stcl stcl_dev
 docker compose up -d db
 ```
 
-Both produce the same database (`stcl_dev`) with the same credentials, so
-`backend/api/.env` needs no changes either way.
+Both produce the same database (`stcl_dev`, user `stcl`), so `backend/api/.env`
+needs no changes either way. The Docker database uses trust auth and is bound to
+`127.0.0.1` only, so the password in `.env` is accepted and ignored.
+
+> If you used this compose file before December 2026, its volume was mounted at
+> a path Postgres 18 refuses. Run `docker compose down -v` once; the demo data
+> comes back with `make demo-reset`.
+
+### Option C — the whole stack in Docker
+
+```bash
+make docker-up      # db + backend + web panel, production images
+make docker-seed    # the demonstration dataset
+```
+
+Panel on <http://localhost:5175>, API on <http://localhost:8000/api/v1/>.
+Nothing else needs installing. `make docker-down` stops it.
 
 ## 2. Backend
 
@@ -40,8 +55,7 @@ cd backend/api
 cp .env.example .env
 
 python3 -m venv .venv
-./.venv/bin/pip install -r requirements.txt
-./.venv/bin/pip install pytest pytest-django ruff   # dev tools
+./.venv/bin/pip install -r requirements-dev.txt   # runtime + pinned dev tools
 
 ./.venv/bin/python manage.py migrate
 ./.venv/bin/python manage.py createsuperuser        # phone + full name + password
