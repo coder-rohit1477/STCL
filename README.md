@@ -66,6 +66,8 @@ scripts/           code generation and end-to-end acceptance checks
 | Maps | Google Static Maps (labelled "Preview map" fallback when no key) |
 | Payments | Razorpay sandbox — HMAC-SHA256 verified server-side, no real money |
 | Push | Firebase Cloud Messaging (demo fallback when no key) |
+| Serving | gunicorn + WhiteNoise in Docker; nginx for the panel image |
+| CI / deploy | GitHub Actions; Render (API + panel) with Neon Postgres |
 
 External services are **optional** in this phase. With no API keys set the
 backend runs in demo mode and `GET /api/v1/health/` reports which integrations
@@ -95,6 +97,22 @@ seeded development accounts; the password comes from `STCL_DEMO_PASSWORD` and
 
 Full instructions, including the Flutter app and the database options, are in
 [`docs/SETUP.md`](docs/SETUP.md).
+
+### Or: everything in Docker
+
+```bash
+make docker-up && make docker-seed   # db + API + panel, production images
+```
+
+## Deployment
+
+The API ships as a Docker image (gunicorn, WhiteNoise, migrations on start) and
+the panel as a static build; Postgres is any `DATABASE_URL`. `render.yaml`
+deploys both to Render, and Render waits for CI to pass before it deploys a
+commit. With `DJANGO_DEBUG` off the backend refuses the development secret key
+and enforces HTTPS, HSTS and secure cookies; CI builds the image and checks each
+of those on every PR. Setup, settings and known limits:
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ### Ports
 
