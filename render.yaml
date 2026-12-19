@@ -33,6 +33,13 @@ services:
       # endpoint reports every integration as demo.
       - key: STCL_DEMO_MODE
         value: "True"
+      # Render's proxy is the one hop in front of the app, so the client's
+      # address is the last X-Forwarded-For entry. Rate limits key on it.
+      - key: STCL_NUM_PROXIES
+        value: "1"
+      # Optional: a Sentry DSN turns error reporting on. Blank sends nothing.
+      - key: SENTRY_DSN
+        sync: false
       # Two workers fit the free tier's 512 MB.
       - key: GUNICORN_WORKERS
         value: "2"

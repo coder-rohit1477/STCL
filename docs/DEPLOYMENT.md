@@ -98,6 +98,65 @@ mode itself (HTTPS redirect, HSTS, secret-key check), read the `docker` job in
 All of this is asserted by `tests/test_production_settings.py` and by CI's
 production smoke test.
 
+## Operating it
+
+### Tracing one request
+
+Every response carries `X-Request-ID`. The same id is on that request's access
+log line, on any other line logged while it ran, and on its Sentry report. A
+500 returns it in the body too:
+
+```json
+{"detail": "The STCL server had a problem. Please try again.", "request_id": "9f2c…"}
+```
+
+So "it failed at 3:40" becomes one search in the Render log for that id. An id
+sent by a proxy or client is kept if it looks like one (8–64 of `A–Z a–z 0–9 . _ -`),
+otherwise replaced.
+
+### Logs
+
+With `DEBUG` off, each line is one JSON object; Render's log view and any log
+platform can filter on its fields. One access line per request:
+
+```json
+{"ts": "2026-12-19T16:02:11.482+00:00", "level": "INFO", "logger": "stcl.access",
+ "message": "GET /api/v1/admin/dashboard/ 200 41.3ms", "request_id": "9f2c…",
+ "http": {"method": "GET", "path": "/api/v1/admin/dashboard/", "status": 200, "duration_ms": 41.3},
+ "user_id": 3}
+```
+
+5xx responses log at `ERROR`. Health probes log at `DEBUG`, so Render's checks
+every few seconds do not bury the lines that matter. Set `DJANGO_LOG_FORMAT=text`
+for readable lines instead; that is the default with `DEBUG` on.
+
+### Error reports
+
+Set `SENTRY_DSN` (free at <https://sentry.io>) and unhandled errors are
+reported with the request id and the deployed commit. No personal data is sent
+(`send_default_pii=False`). Without a DSN nothing leaves the server.
+
+### Rate limits
+
+| Endpoint | Limit (default) | Stops |
+|---|---|---|
+| `/auth/token/`, `/admin/login/` | 30/min per IP **and** 10/min per account | one machine trying many accounts; many machines trying one |
+| `/auth/register/` | 10/hour per IP | bulk account creation |
+| `/auth/token/refresh/` | 60/min per IP | refresh-token abuse |
+
+Over the limit: `429` with `Retry-After` and *"Too many attempts. Please try
+again in N seconds."* Once limited, even the correct password is refused until
+the window passes. Counters live in the database cache (table `stcl_cache`,
+created by a migration), so every gunicorn worker shares them. Each rate is a
+setting, `STCL_THROTTLE_<SCOPE>`; blank turns one off.
+
+The client address comes from `X-Forwarded-For` only when `STCL_NUM_PROXIES`
+says how many proxies to trust (Render: `1`). With the default `0` the header is
+ignored, because otherwise a client could claim a new address on every request
+and never be limited. **After the first deploy, check this:** sign in wrongly
+11 times from one browser and confirm the 11th is refused. If it never is,
+Render is adding more than one hop and `STCL_NUM_PROXIES` needs raising.
+
 ## Known limits, stated plainly
 
 - **Cold starts.** Render's free web services sleep after 15 minutes idle; the first request then takes 30–60 seconds. Open the health URL a minute before a demo.

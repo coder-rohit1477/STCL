@@ -23,6 +23,15 @@ def _fast_password_hashing(settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
+@pytest.fixture(autouse=True)
+def _no_rate_limits(settings):
+    """Rate limits off, so suites that sign in many times never trip them.
+
+    tests/test_throttling.py turns each limit back on where it is the subject.
+    """
+    settings.STCL_THROTTLE_RATES = dict.fromkeys(settings.STCL_THROTTLE_RATES)
+
+
 @pytest.fixture
 def student(db):
     user = User.objects.create_user(

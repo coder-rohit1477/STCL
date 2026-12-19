@@ -32,6 +32,7 @@ export class ApiError extends Error {
     if (this.status === 403) return "You are not allowed to do that.";
     if (this.status === 404) return "That was not found.";
     if (this.status === 409) return "That is no longer possible — refresh and try again.";
+    if (this.status === 429) return "Too many attempts. Please wait a minute and try again.";
     if (this.status >= 500) return "The STCL server had a problem. Please try again.";
     return "Something went wrong. Please try again.";
   }
