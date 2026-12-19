@@ -154,6 +154,33 @@ describe("requests", () => {
     );
   });
 
+  it("explains a rate limit even when the body carries no message", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 429 })));
+
+    await expect(apiGet("/admin/dashboard/")).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.userMessage === "Too many attempts. Please wait a minute and try again.",
+    );
+  });
+
+  it("shows the server's own rate-limit wording when it sends one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse(429, { detail: "Too many attempts. Please try again in 42 seconds." }),
+        ),
+    );
+
+    await expect(apiGet("/admin/dashboard/")).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.userMessage === "Too many attempts. Please try again in 42 seconds.",
+    );
+  });
+
   it("never surfaces a raw HTML error page", async () => {
     vi.stubGlobal(
       "fetch",
