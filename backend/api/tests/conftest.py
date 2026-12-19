@@ -11,6 +11,18 @@ from core import domain
 User = get_user_model()
 
 
+@pytest.fixture(autouse=True)
+def _fast_password_hashing(settings):
+    """Hash test passwords with MD5 instead of production PBKDF2.
+
+    PBKDF2 is slow on purpose, and the suite creates users in almost every
+    test plus whole demo datasets, so it dominated the run time. Nothing here
+    asserts a hash format; authentication only needs hash and check to agree.
+    Production settings are untouched.
+    """
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
 @pytest.fixture
 def student(db):
     user = User.objects.create_user(
