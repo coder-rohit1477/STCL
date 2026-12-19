@@ -675,10 +675,21 @@ def test_demo_reset_clears_statements_and_payments(make_student, settings):
     No fee payment is seeded: settling a statement has no interface in this
     phase, and the demo dataset does not invent one. That is why the payment
     table is still asserted empty.
+
+    The rebuild is pinned with `--fees-month`. Left to default, the seeder
+    bills the three months ending today, so this test's month would be
+    re-seeded whenever the real calendar reached it (it did, in December 2026)
+    and the "statements for that month are gone" assertion would fail for a
+    reason that has nothing to do with the reset.
     """
     from io import StringIO
 
     from django.core.management import call_command
+
+    from commute.demo import fee_months, shift_month
+
+    rebuild_year, rebuild_month = shift_month(YEAR, MONTH, 6)
+    assert (YEAR, MONTH) not in fee_months(rebuild_year, rebuild_month)
 
     settings.STCL_DEMO_MODE = True
     student = make_student()
@@ -690,7 +701,13 @@ def test_demo_reset_clears_statements_and_payments(make_student, settings):
     doomed = statement.public_id
     phone = student.user.phone
 
-    call_command("seed_demo", "--reset", stdout=StringIO())
+    call_command(
+        "seed_demo",
+        "--reset",
+        "--fees-month",
+        f"{rebuild_year:04d}-{rebuild_month:02d}",
+        stdout=StringIO(),
+    )
 
     assert not MonthlyFeeStatement.objects.filter(public_id=doomed).exists()
     assert not StudentProfile.objects.filter(user__phone=phone).exists()
