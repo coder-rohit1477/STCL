@@ -21,9 +21,9 @@ REPO_ROOT = BASE_DIR.parent.parent
 # Reading it here instead of repeating the number keeps the OpenAPI schema and
 # /api/v1/health/ from drifting apart — as a literal it stayed at Phase 0's
 # 0.1.0 while the contract itself moved to 0.2.0 in Phase 5.
-CONTRACT_VERSION: str = json.loads(
-    (REPO_ROOT / "packages" / "shared" / "domain.json").read_text()
-)["version"]
+CONTRACT_VERSION: str = json.loads((REPO_ROOT / "packages" / "shared" / "domain.json").read_text())[
+    "version"
+]
 
 load_dotenv(BASE_DIR / ".env")
 

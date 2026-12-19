@@ -604,8 +604,13 @@ def _upsert_student(
     if not profile.home_address:
         profile.home_address = home_address
     profile.save(
-        update_fields=["home_latitude", "home_longitude", "college_name", "home_address",
-                       "updated_at"]
+        update_fields=[
+            "home_latitude",
+            "home_longitude",
+            "college_name",
+            "home_address",
+            "updated_at",
+        ]
     )
     return profile, made
 
@@ -740,8 +745,7 @@ def build_roster(*, actor=None):
     problems = assignment.verify()
     if problems:
         raise RuntimeError(
-            "The seeded commute roster violates its own invariants: "
-            + "; ".join(problems)
+            "The seeded commute roster violates its own invariants: " + "; ".join(problems)
         )
     return result
 
@@ -768,18 +772,18 @@ def seed_ratings(*, cab_drivers, david) -> int:
         if driver is None:
             continue
         for entry in feedback:
-            student = StudentProfile.objects.filter(
-                university_id=entry.rater_university_id
-            ).select_related("user").first()
+            student = (
+                StudentProfile.objects.filter(university_id=entry.rater_university_id)
+                .select_related("user")
+                .first()
+            )
             if student is None:
                 continue
             ride = _completed_commute_ride(student=student, driver=driver)
             written += int(_rate(rating_service, student, ride, entry))
 
     completed = list(
-        Ride.objects.filter(driver=david, state="COMPLETED").order_by("pk")[
-            : len(DAVID_FEEDBACK)
-        ]
+        Ride.objects.filter(driver=david, state="COMPLETED").order_by("pk")[: len(DAVID_FEEDBACK)]
     )
     for ride, entry in zip(completed, DAVID_FEEDBACK, strict=False):
         student = ride.student

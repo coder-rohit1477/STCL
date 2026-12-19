@@ -158,13 +158,10 @@ def test_pickup_sequence_starts_furthest_from_campus(make_student, make_cab, set
         make_student(km)
     assignment.recompute()
 
-    seats = list(
-        StudentAssignment.objects.select_related("student").order_by("pickup_sequence")
-    )
+    seats = list(StudentAssignment.objects.select_related("student").order_by("pickup_sequence"))
     campus = (settings.STCL_CAMPUS_LATITUDE, settings.STCL_CAMPUS_LONGITUDE)
     gaps = [
-        geo.haversine_km(campus, (s.student.home_latitude, s.student.home_longitude))
-        for s in seats
+        geo.haversine_km(campus, (s.student.home_latitude, s.student.home_longitude)) for s in seats
     ]
     assert gaps[0] == max(gaps)
     assert [s.pickup_sequence for s in seats] == [1, 2, 3]
@@ -382,8 +379,15 @@ def test_a_student_without_coordinates_is_accounted_for(make_student, make_cab):
         ([10], [0, 1, None]),
         ([], [None, None]),
     ],
-    ids=["no-cabs", "no-cabs-spread", "too-few-cabs", "too-small-cab",
-         "mixed", "missing-coords", "no-cabs-no-coords"],
+    ids=[
+        "no-cabs",
+        "no-cabs-spread",
+        "too-few-cabs",
+        "too-small-cab",
+        "mixed",
+        "missing-coords",
+        "no-cabs-no-coords",
+    ],
 )
 def test_every_student_is_either_assigned_or_explained(make_student, make_cab, cabs, coords):
     """The partition invariant: nobody may fall out of the accounting.
@@ -483,9 +487,7 @@ def test_changing_the_driver_behind_a_vehicle_changes_the_fingerprint(make_stude
     assert CabAssignment.objects.get(vehicle=vehicle).driver == replacement
 
 
-def test_moving_a_student_changes_the_fingerprint_even_within_one_group(
-    make_student, make_cab
-):
+def test_moving_a_student_changes_the_fingerprint_even_within_one_group(make_student, make_cab):
     """Membership and order identical, geometry different.
 
     A fingerprint over membership alone would skip the rewrite and leave the

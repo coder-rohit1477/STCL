@@ -32,8 +32,7 @@ setup: setup-backend setup-admin setup-mobile ## Full local setup (all three app
 setup-backend: ## Create the venv, install deps, run migrations
 	@test -d $(BACKEND)/.venv || python3 -m venv $(BACKEND)/.venv
 	@$(PIP) install --quiet --upgrade pip
-	@$(PIP) install --quiet -r $(BACKEND)/requirements.txt
-	@$(PIP) install --quiet pytest pytest-django ruff
+	@$(PIP) install --quiet -r $(BACKEND)/requirements-dev.txt
 	@test -f $(BACKEND)/.env || cp $(BACKEND)/.env.example $(BACKEND)/.env
 	@$(MAKE) migrate
 

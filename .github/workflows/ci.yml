@@ -1,0 +1,138 @@
+name: CI
+
+# Every pull request and every push to main runs the same checks a reviewer
+# would run by hand. A red run blocks the merge.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes an older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend/api
+
+    # Database and user match the defaults in config/settings.py, so no .env is
+    # needed. The server exists only for this job and is reachable only from
+    # the runner, so it uses trust auth and no password lives in the repo; the
+    # password Django sends from its default settings is simply ignored.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: stcl_dev
+          POSTGRES_USER: stcl
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stcl -d stcl_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/api/requirements.txt
+            backend/api/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format
+        run: ruff format --check .
+
+      - name: Lint repo scripts
+        run: ruff check ../../scripts
+
+      - name: Missing migrations
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: python -m pytest
+
+  admin:
+    name: Admin panel (lint + typecheck + test + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/admin/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  mobile:
+    name: Mobile (analyze + test) and shared contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.1"
+          cache: true
+
+      - name: Install dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      # Lives here, not in its own job, and only after `pub get`: the generator
+      # dart-formats its output, and `dart format` takes its style from the
+      # package's language version in .dart_tool/package_config.json. Without
+      # Dart, or before `pub get`, the output differs and is reported stale.
+      - name: Shared contract is up to date
+        run: python3 scripts/gen_shared.py --check
+
+      - name: Analyze
+        working-directory: apps/mobile
+        run: flutter analyze
+
+      - name: Tests
+        working-directory: apps/mobile
+        run: flutter test

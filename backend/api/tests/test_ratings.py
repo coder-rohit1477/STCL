@@ -165,13 +165,9 @@ def test_a_refused_duplicate_leaves_the_aggregates_alone(
 
 
 def test_the_database_constraint_is_the_real_guarantee(db, student, completed_ride, driver):
-    Rating.objects.create(
-        ride=completed_ride, rated_by=student, rated_user=driver, score=5
-    )
+    Rating.objects.create(ride=completed_ride, rated_by=student, rated_user=driver, score=5)
     with transaction.atomic(), pytest.raises(IntegrityError):
-        Rating.objects.create(
-            ride=completed_ride, rated_by=student, rated_user=driver, score=1
-        )
+        Rating.objects.create(ride=completed_ride, rated_by=student, rated_user=driver, score=1)
 
 
 def test_a_race_between_the_check_and_the_write_returns_409(
@@ -247,7 +243,9 @@ def test_a_score_alone_is_enough(api, student, completed_ride):
 
 
 def test_a_score_is_required(api, student, completed_ride):
-    assert api.login_as(student).post(rating_url(completed_ride), {"comment": "hi"}).status_code == 400
+    assert (
+        api.login_as(student).post(rating_url(completed_ride), {"comment": "hi"}).status_code == 400
+    )
 
 
 def test_the_request_cannot_choose_who_is_rated(api, student, completed_ride, other_student):
@@ -279,8 +277,14 @@ def test_get_returns_the_students_own_rating(api, student, completed_ride):
 
     assert body["score"] == 5
     assert set(body) == {
-        "id", "score", "punctuality", "behaviour", "safety",
-        "driving_quality", "comment", "created_at",
+        "id",
+        "score",
+        "punctuality",
+        "behaviour",
+        "safety",
+        "driving_quality",
+        "comment",
+        "created_at",
     }
 
 
@@ -368,8 +372,10 @@ def test_the_worked_examples_from_the_plan(
     driver = verified_online_driver.driver_profile
     for index, score in enumerate(scores):
         rater = user_model.objects.create_user(
-            phone=f"+91971000{index:05d}", password=PW,
-            full_name=f"Rater {index}", role=domain.ROLE_STUDENT,
+            phone=f"+91971000{index:05d}",
+            password=PW,
+            full_name=f"Rater {index}",
+            role=domain.ROLE_STUDENT,
         )
         Rating.objects.create(
             ride=completed_ride, rated_by=rater, rated_user=driver.user, score=score
@@ -417,9 +423,7 @@ def test_recomputing_is_idempotent(api, student, completed_ride):
     assert (driver.average_rating, driver.ratings_count, driver.performance_points) == before
 
 
-def test_rating_one_driver_never_moves_another(
-    api, student, completed_ride, second_driver
-):
+def test_rating_one_driver_never_moves_another(api, student, completed_ride, second_driver):
     api.login_as(student).post(rating_url(completed_ride), payload(score=5))
 
     other = second_driver.driver_profile
@@ -432,16 +436,15 @@ def test_rating_one_driver_never_moves_another(
 def test_completed_rides_are_counted(api, student, completed_ride):
     api.login_as(student).post(rating_url(completed_ride), payload())
     driver = _driver_of(completed_ride)
-    assert driver.completed_rides_count == Ride.objects.filter(
-        driver=driver, state=domain.RIDE_COMPLETED
-    ).count()
+    assert (
+        driver.completed_rides_count
+        == Ride.objects.filter(driver=driver, state=domain.RIDE_COMPLETED).count()
+    )
 
 
 def test_score_distribution_is_zero_filled(db, completed_ride, verified_online_driver, student):
     driver = verified_online_driver.driver_profile
-    Rating.objects.create(
-        ride=completed_ride, rated_by=student, rated_user=driver.user, score=5
-    )
+    Rating.objects.create(ride=completed_ride, rated_by=student, rated_user=driver.user, score=5)
     assert ratings.score_distribution(driver) == {"5": 1, "4": 0, "3": 0, "2": 0, "1": 0}
 
 
@@ -496,16 +499,24 @@ def test_two_ratings_for_different_rides_of_one_driver_cannot_go_stale(
     riders = []
     for index in (1, 2):
         student_user = user_model.objects.create_user(
-            phone=f"+91954400001{index}", password=PW,
-            full_name=f"Race Student {index}", role=domain.ROLE_STUDENT,
+            phone=f"+91954400001{index}",
+            password=PW,
+            full_name=f"Race Student {index}",
+            role=domain.ROLE_STUDENT,
         )
         profile = StudentProfile.objects.create(
             user=student_user, university_id=f"MUJRACE{index:04d}"
         )
         ride = Ride.objects.create(
-            student=profile, driver=driver, state=domain.RIDE_COMPLETED,
-            pickup_address="a", pickup_latitude="26.84", pickup_longitude="75.56",
-            dropoff_address="b", dropoff_latitude="26.90", dropoff_longitude="75.74",
+            student=profile,
+            driver=driver,
+            state=domain.RIDE_COMPLETED,
+            pickup_address="a",
+            pickup_latitude="26.84",
+            pickup_longitude="75.56",
+            dropoff_address="b",
+            dropoff_latitude="26.90",
+            dropoff_longitude="75.74",
         )
         riders.append((student_user, profile, ride))
 
@@ -524,8 +535,11 @@ def test_two_ratings_for_different_rides_of_one_driver_cannot_go_stale(
         student_user, profile, ride = rider
         try:
             ratings.submit_rating(
-                student=profile, rater=student_user, public_id=ride.public_id,
-                score=score, punctuality=score,
+                student=profile,
+                rater=student_user,
+                public_id=ride.public_id,
+                score=score,
+                punctuality=score,
             )
         except Exception as exc:  # noqa: BLE001 - surfaced in the assertion below
             errors.append(exc)

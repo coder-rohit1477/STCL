@@ -56,7 +56,7 @@ def dates_in_month(year: int, month: int) -> list[date]:
 
 
 def weekday_code(day: date) -> str:
-    """"MON" ... "SUN" for a date."""
+    """ "MON" ... "SUN" for a date."""
     return WEEKDAY_CODES[day.weekday()]
 
 
@@ -98,9 +98,7 @@ def expand_ranges(
     return covered
 
 
-def college_holiday_days(
-    ranges: Iterable[DateRange], *, year: int, month: int
-) -> set[date]:
+def college_holiday_days(ranges: Iterable[DateRange], *, year: int, month: int) -> set[date]:
     """Calendar days the college is shut during the month.
 
     Counted in **calendar** days, not commute days: a shutdown is a property of
@@ -134,9 +132,7 @@ def scheduled_commute_days(
     ]
 
 
-def missed_commute_days(
-    scheduled: Sequence[date], absence_days: set[date]
-) -> list[date]:
+def missed_commute_days(scheduled: Sequence[date], absence_days: set[date]) -> list[date]:
     """Scheduled days the student did not travel, in date order."""
     return [day for day in scheduled if day in absence_days]
 

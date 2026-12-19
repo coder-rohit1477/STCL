@@ -267,9 +267,7 @@ def test_reset_clears_commute_rows_and_their_protected_parents(seeded, db):
         centre_latitude=Decimal("26.909700"),
         centre_longitude=Decimal("75.742500"),
     )
-    cab = CabAssignment.objects.create(
-        cluster=cluster, vehicle=stray_vehicle, driver=stray_driver
-    )
+    cab = CabAssignment.objects.create(cluster=cluster, vehicle=stray_vehicle, driver=stray_driver)
     StudentAssignment.objects.create(student=student, cab_assignment=cab, pickup_sequence=1)
     statement = MonthlyFeeStatement.objects.create(
         student=student,

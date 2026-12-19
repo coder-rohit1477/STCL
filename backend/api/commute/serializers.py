@@ -108,9 +108,7 @@ class StudentAssignmentSerializer(serializers.Serializer):
     distance_from_centre_km = serializers.DecimalField(
         max_digits=6, decimal_places=2, read_only=True
     )
-    leg_distance_km = serializers.DecimalField(
-        max_digits=6, decimal_places=2, read_only=True
-    )
+    leg_distance_km = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
     cluster = serializers.SerializerMethodField()
     cab = serializers.SerializerMethodField()
     driver = serializers.SerializerMethodField()
@@ -283,14 +281,10 @@ class StudentFeeStatementSerializer(serializers.Serializer):
     period_month = serializers.IntegerField(read_only=True)
     period_label = serializers.CharField(read_only=True)
     base_fee = serializers.DecimalField(max_digits=8, decimal_places=2, read_only=True)
-    reduction_rate = serializers.DecimalField(
-        max_digits=4, decimal_places=3, read_only=True
-    )
+    reduction_rate = serializers.DecimalField(max_digits=4, decimal_places=3, read_only=True)
     reduction_reason = serializers.CharField(read_only=True)
     reduction_reason_label = serializers.SerializerMethodField()
-    payable_amount = serializers.DecimalField(
-        max_digits=8, decimal_places=2, read_only=True
-    )
+    payable_amount = serializers.DecimalField(max_digits=8, decimal_places=2, read_only=True)
     is_reduced = serializers.BooleanField(read_only=True)
     is_paid = serializers.BooleanField(read_only=True)
     computed_at = serializers.DateTimeField(read_only=True, allow_null=True)

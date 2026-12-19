@@ -1,5 +1,7 @@
 # STCL — Student Commute and Logistics
 
+[![CI](https://github.com/coder-rohit1477/STCL/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/coder-rohit1477/STCL/actions/workflows/ci.yml)
+
 A student-focused ride-booking and commute-management platform: a shared Flutter
 app for students, drivers and guardians, a Django REST backend, and a React web
 panel carrying both the administrator screens and the student portal.

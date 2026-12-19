@@ -149,9 +149,7 @@ def build_clusters(
             break
         first, second = winner
         merged = tuple(sorted(groups[first] + groups[second]))
-        groups = [
-            group for index, group in enumerate(groups) if index not in (first, second)
-        ]
+        groups = [group for index, group in enumerate(groups) if index not in (first, second)]
         groups.append(merged)
 
     groups.sort(key=lambda group: ordered[group[0]].key)

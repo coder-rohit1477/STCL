@@ -89,18 +89,12 @@ class StudentProfile(TimeStampedModel):
     #: Where `home_address` actually is. Nullable because most of the existing
     #: rows are addresses that were never geocoded, and pickup grouping simply
     #: skips a student it cannot place rather than guessing a location.
-    home_latitude = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
-    )
-    home_longitude = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
-    )
+    home_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    home_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     #: This student's monthly commute fee before any reduction. Null means "use
     #: the institution default", so changing that default does not require
     #: rewriting every student row.
-    base_monthly_fee = models.DecimalField(
-        max_digits=8, decimal_places=2, null=True, blank=True
-    )
+    base_monthly_fee = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     #: Which days this student commutes, e.g. ["MON","TUE",...]. Values come from
     #: the shared contract's weekday list. An **empty list** means "use the
     #: institution default", mirroring how a null `base_monthly_fee` defers to

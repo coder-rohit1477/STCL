@@ -104,9 +104,7 @@ def make_student(db, cab):
 
 
 def statement_of(student) -> MonthlyFeeStatement:
-    return MonthlyFeeStatement.objects.get(
-        student=student, period_year=YEAR, period_month=MONTH
-    )
+    return MonthlyFeeStatement.objects.get(student=student, period_year=YEAR, period_month=MONTH)
 
 
 def pay(statement) -> FeePayment:
@@ -165,8 +163,9 @@ def test_a_changed_input_updates_the_statement(make_student):
     billing.recompute_month(year=YEAR, month=MONTH)
     assert statement_of(student).payable_amount == FULL
 
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
     result = billing.recompute_month(year=YEAR, month=MONTH)
 
     assert result.updated == 1
@@ -188,21 +187,26 @@ def test_a_college_holiday_reduces_every_student_at_that_college(make_student):
     make_student(college="MUJ")
     make_student(college="MUJ")
     CollegeHoliday.objects.create(
-        name="Winter break", college_name="MUJ",
-        start_date=span(1, 20)[0], end_date=span(1, 20)[1],
+        name="Winter break",
+        college_name="MUJ",
+        start_date=span(1, 20)[0],
+        end_date=span(1, 20)[1],
     )
     billing.recompute_month(year=YEAR, month=MONTH)
 
-    assert list(
-        MonthlyFeeStatement.objects.values_list("payable_amount", flat=True)
-    ) == [HALF_PAID, HALF_PAID]
+    assert list(MonthlyFeeStatement.objects.values_list("payable_amount", flat=True)) == [
+        HALF_PAID,
+        HALF_PAID,
+    ]
 
 
 def test_a_blank_college_name_applies_everywhere(make_student):
     make_student(college="Some Other College")
     CollegeHoliday.objects.create(
-        name="National holiday", college_name="",
-        start_date=span(1, 20)[0], end_date=span(1, 20)[1],
+        name="National holiday",
+        college_name="",
+        start_date=span(1, 20)[0],
+        end_date=span(1, 20)[1],
     )
     billing.recompute_month(year=YEAR, month=MONTH)
     assert MonthlyFeeStatement.objects.get().payable_amount == HALF_PAID
@@ -211,8 +215,10 @@ def test_a_blank_college_name_applies_everywhere(make_student):
 def test_another_colleges_holiday_does_not_apply(make_student):
     make_student(college="MUJ")
     CollegeHoliday.objects.create(
-        name="Other break", college_name="Different University",
-        start_date=span(1, 20)[0], end_date=span(1, 20)[1],
+        name="Other break",
+        college_name="Different University",
+        start_date=span(1, 20)[0],
+        end_date=span(1, 20)[1],
     )
     billing.recompute_month(year=YEAR, month=MONTH)
     assert MonthlyFeeStatement.objects.get().payable_amount == FULL
@@ -221,7 +227,9 @@ def test_another_colleges_holiday_does_not_apply(make_student):
 def test_an_inactive_holiday_is_ignored(make_student):
     make_student()
     CollegeHoliday.objects.create(
-        name="Cancelled break", start_date=span(1, 20)[0], end_date=span(1, 20)[1],
+        name="Cancelled break",
+        start_date=span(1, 20)[0],
+        end_date=span(1, 20)[1],
         is_active=False,
     )
     billing.recompute_month(year=YEAR, month=MONTH)
@@ -309,8 +317,9 @@ def test_a_paid_statement_is_never_rewritten(make_student):
     assert statement.is_locked
 
     # The facts change underneath a settled bill.
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
     result = billing.recompute_month(year=YEAR, month=MONTH)
 
     statement.refresh_from_db()
@@ -324,8 +333,9 @@ def test_a_discrepancy_names_both_amounts(make_student):
     student = make_student()
     billing.recompute_month(year=YEAR, month=MONTH)
     pay(statement_of(student))
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
 
     outcome = billing.recompute_month(year=YEAR, month=MONTH).outcomes[0]
 
@@ -356,8 +366,9 @@ def test_a_refund_unlocks_the_statement(make_student):
 
     statement.refresh_from_db()
     assert statement.is_locked is False, "a refunded bill is owed again"
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
     result = billing.recompute_month(year=YEAR, month=MONTH)
     assert result.updated == 1
     assert statement_of(student).payable_amount == HALF_PAID
@@ -374,9 +385,7 @@ def test_a_statement_can_only_be_paid_once(make_student):
     pay(statement)
 
     with transaction.atomic(), pytest.raises(IntegrityError):
-        FeePayment.objects.create(
-            statement=statement, amount=FULL, state=domain.PAYMENT_PAID
-        )
+        FeePayment.objects.create(statement=statement, amount=FULL, state=domain.PAYMENT_PAID)
 
 
 def test_failed_and_pending_payments_may_accumulate_freely(make_student):
@@ -495,8 +504,9 @@ def test_an_open_payment_is_failed_when_the_amount_changes(make_student):
     payment = billing.open_fee_payment(statement=statement)
     assert payment.amount == FULL
 
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
     billing.recompute_month(year=YEAR, month=MONTH)
 
     payment.refresh_from_db()
@@ -523,8 +533,9 @@ def test_a_superseded_payment_cannot_then_be_paid(make_student):
     statement = statement_of(student)
     payment = billing.open_fee_payment(statement=statement)
 
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
     billing.recompute_month(year=YEAR, month=MONTH)
 
     provider = providers.get_provider()
@@ -592,8 +603,9 @@ def test_a_dry_run_writes_nothing(make_student):
 def test_a_dry_run_reports_what_would_change(make_student):
     student = make_student()
     billing.recompute_month(year=YEAR, month=MONTH)
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
 
     result = billing.recompute_month(year=YEAR, month=MONTH, dry_run=True)
 
@@ -605,8 +617,9 @@ def test_a_dry_run_detects_a_locked_discrepancy(make_student):
     student = make_student()
     billing.recompute_month(year=YEAR, month=MONTH)
     pay(statement_of(student))
-    StudentAbsence.objects.create(student=student, start_date=span(2, 13)[0],
-                                  end_date=span(2, 13)[1])
+    StudentAbsence.objects.create(
+        student=student, start_date=span(2, 13)[0], end_date=span(2, 13)[1]
+    )
 
     result = billing.recompute_month(year=YEAR, month=MONTH, dry_run=True)
 

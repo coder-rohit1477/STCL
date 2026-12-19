@@ -68,9 +68,7 @@ def test_a_leap_day_is_a_real_day():
 
 def test_november_2026_has_twenty_one_weekdays():
     """The month the worked example uses. Verified against the real calendar."""
-    scheduled = fee_calendar.scheduled_commute_days(
-        year=2026, month=11, weekdays=MON_FRI
-    )
+    scheduled = fee_calendar.scheduled_commute_days(year=2026, month=11, weekdays=MON_FRI)
     assert len(scheduled) == 21
     assert scheduled[0] == date(2026, 11, 2)  # the 1st is a Sunday
 
@@ -87,8 +85,7 @@ def test_november_2026_has_twenty_one_weekdays():
 )
 def test_schedule_shapes(weekdays, expected):
     assert (
-        len(fee_calendar.scheduled_commute_days(year=2026, month=11, weekdays=weekdays))
-        == expected
+        len(fee_calendar.scheduled_commute_days(year=2026, month=11, weekdays=weekdays)) == expected
     )
 
 

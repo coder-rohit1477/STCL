@@ -116,18 +116,14 @@ def compute(inputs: FeeInputs) -> FeeResult:
     year, month = inputs.year, inputs.month
 
     # -- the month's shape --------------------------------------------------
-    holidays = fee_calendar.college_holiday_days(
-        inputs.holiday_ranges, year=year, month=month
-    )
+    holidays = fee_calendar.college_holiday_days(inputs.holiday_ranges, year=year, month=month)
     weekdays = fee_calendar.normalise_weekdays(inputs.commute_weekdays)
     scheduled = fee_calendar.scheduled_commute_days(
         year=year, month=month, weekdays=weekdays, holidays=holidays
     )
 
     first, last = fee_calendar.month_bounds(year, month)
-    absence_days = fee_calendar.expand_ranges(
-        inputs.absence_ranges, first=first, last=last
-    )
+    absence_days = fee_calendar.expand_ranges(inputs.absence_ranges, first=first, last=last)
     missed = fee_calendar.missed_commute_days(scheduled, absence_days)
     longest_run = fee_calendar.longest_absence_run(scheduled, absence_days)
 
@@ -192,9 +188,9 @@ def compute(inputs: FeeInputs) -> FeeResult:
 
     # -- composition: the largest rate that fired, never a sum ---------------
     fired = [rule for rule in rules if rule["fired"]]
-    applied_rate = max(
-        (Decimal(rule["rate"]) for rule in fired), default=NO_REDUCTION
-    ).quantize(_RATE)
+    applied_rate = max((Decimal(rule["rate"]) for rule in fired), default=NO_REDUCTION).quantize(
+        _RATE
+    )
 
     # The reason names the rule that actually set the rate. Rule A never sets it
     # — it fires at zero — so a reduced statement always names B or C, matching
@@ -202,13 +198,13 @@ def compute(inputs: FeeInputs) -> FeeResult:
     reason = ""
     if applied_rate > NO_REDUCTION:
         reason = next(
-            rule["code"] for rule in rules if rule["fired"] and Decimal(rule["rate"]) == applied_rate
+            rule["code"]
+            for rule in rules
+            if rule["fired"] and Decimal(rule["rate"]) == applied_rate
         )
 
     base_fee = Decimal(inputs.base_fee).quantize(_MONEY, rounding=ROUND_HALF_UP)
-    payable = (base_fee * (Decimal(1) - applied_rate)).quantize(
-        _MONEY, rounding=ROUND_HALF_UP
-    )
+    payable = (base_fee * (Decimal(1) - applied_rate)).quantize(_MONEY, rounding=ROUND_HALF_UP)
 
     breakdown = {
         "engine_version": ENGINE_VERSION,
@@ -231,8 +227,7 @@ def compute(inputs: FeeInputs) -> FeeResult:
                 {"start": start.isoformat(), "end": end.isoformat(), "name": label}
                 for (start, end), label in zip(
                     inputs.holiday_ranges,
-                    inputs.holiday_labels
-                    or [""] * len(inputs.holiday_ranges),
+                    inputs.holiday_labels or [""] * len(inputs.holiday_ranges),
                     strict=False,
                 )
             ],

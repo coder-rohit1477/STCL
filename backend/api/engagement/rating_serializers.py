@@ -45,9 +45,7 @@ class RatingSubmitSerializer(serializers.Serializer):
     driving_quality = serializers.IntegerField(
         min_value=1, max_value=5, required=False, allow_null=True, help_text=CATEGORY_HELP
     )
-    comment = serializers.CharField(
-        required=False, allow_blank=True, max_length=2000, default=""
-    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=2000, default="")
 
 
 class RatingSerializer(serializers.Serializer):
