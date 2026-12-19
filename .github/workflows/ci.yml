@@ -25,6 +25,10 @@ jobs:
     defaults:
       run:
         working-directory: backend/api
+    # The same mode a developer's .env selects. Production settings are covered
+    # by tests/test_production_settings.py and by the docker job's smoke test.
+    env:
+      DJANGO_DEBUG: "True"
 
     # Database and user match the defaults in config/settings.py, so no .env is
     # needed. The server exists only for this job and is reachable only from
@@ -104,6 +108,66 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  docker:
+    name: Docker images (build + production smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build images
+        run: docker compose build
+
+      # The deployed configuration, end to end: production settings, a real
+      # database, migrations on start, and the transport-security rules.
+      - name: Production smoke test
+        run: |
+          set -eu
+          docker network create stcl-ci
+          docker run -d --name db --network stcl-ci \
+            -e POSTGRES_DB=stcl_dev -e POSTGRES_USER=stcl \
+            -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine
+          until docker exec db pg_isready -U stcl -d stcl_dev >/dev/null 2>&1; do sleep 1; done
+
+          key=$(python3 -c "import secrets; print(secrets.token_urlsafe(50))")
+          docker run -d --name api --network stcl-ci -p 8000:8000 \
+            -e DATABASE_URL=postgres://stcl@db:5432/stcl_dev \
+            -e DJANGO_SECRET_KEY="$key" \
+            -e DJANGO_ALLOWED_HOSTS=localhost \
+            stcl-api
+
+          for i in $(seq 1 60); do
+            curl -fsS localhost:8000/api/v1/health/ >/dev/null 2>&1 && break
+            sleep 2
+          done
+
+          health=$(curl -fsS localhost:8000/api/v1/health/)
+          echo "health: $health"
+          echo "$health" | grep -q '"database":"ok"'
+
+          echo "plain HTTP on any other path redirects to HTTPS"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/schema/)" = 301
+
+          echo "behind the TLS proxy, HSTS is sent"
+          curl -fsS -D - -o /dev/null -H 'X-Forwarded-Proto: https' \
+            localhost:8000/api/v1/health/ | grep -qi '^strict-transport-security'
+
+          echo "static assets are served by the app server"
+          curl -fsS -o /dev/null -H 'X-Forwarded-Proto: https' \
+            localhost:8000/static/admin/css/base.css
+
+          echo "an unknown Host is refused"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' \
+            -H 'X-Forwarded-Proto: https' localhost:8000/api/v1/health/)" = 400
+
+          echo "the image refuses to boot without a secret key"
+          docker run --rm -e DJANGO_DEBUG=False stcl-api 2>&1 \
+            | grep -q 'DJANGO_SECRET_KEY must be set'
+
+      - name: Container logs
+        if: failure()
+        run: docker logs api || true
 
   mobile:
     name: Mobile (analyze + test) and shared contract
