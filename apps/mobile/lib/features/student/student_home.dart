@@ -14,7 +14,7 @@ import '../payments/subscription_screen.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import 'book_ride_screen.dart';
-import 'past_ride_screen.dart';
+import '../rides/past_ride_screen.dart';
 import 'ride_details_screen.dart';
 import 'ride_history_screen.dart';
 

@@ -7,10 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stcl_mobile/features/ratings/models/ride_rating.dart';
 import 'package:stcl_mobile/features/driver/driver_active_ride_screen.dart';
+import 'package:stcl_mobile/features/driver/driver_home.dart';
+import 'package:stcl_mobile/features/driver/driver_trip_history_screen.dart';
+import 'package:stcl_mobile/shared/feedback.dart';
 import 'package:stcl_mobile/features/ratings/rating_card.dart';
 import 'package:stcl_mobile/features/ratings/rating_screen.dart';
 import 'package:stcl_mobile/features/rides/models/ride.dart';
-import 'package:stcl_mobile/features/student/past_ride_screen.dart';
+import 'package:stcl_mobile/features/rides/past_ride_screen.dart';
 import 'package:stcl_mobile/features/student/ride_history_screen.dart';
 
 import 'support/fake_api.dart';
@@ -419,6 +422,130 @@ void main() {
       expect(find.byKey(const Key('rated-$_rideId')), findsOneWidget);
       expect(find.byKey(const Key('rate-hint-$_rideId')), findsNothing);
       expect(fake.calls.where((c) => c == 'GET /rides/').length, historyLoads);
+    });
+  });
+
+  group('Driver trip history', () {
+    const cancelledId = 'bbbbbbbb-0000-0000-0000-000000000002';
+    Map<String, dynamic> tripJson({int? score}) => rideJson(
+          id: _rideId,
+          state: 'COMPLETED',
+          stateLabel: 'Completed',
+          student: studentJson,
+          vehicle: vehicleJson,
+        )..['my_rating_score'] = score;
+    final cancelledTrip = rideJson(
+      id: cancelledId,
+      state: 'CANCELLED',
+      stateLabel: 'Cancelled',
+      student: studentJson,
+    );
+
+    testWidgets('home opens it; it is fetched only then', (tester) async {
+      useTallSurface(tester);
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/', body: [tripJson()]);
+      await pumpScreen(tester, const Scaffold(body: DriverHome()), fake: fake);
+      await settle(tester);
+      expect(fake.calls, isNot(contains('GET /driver/rides/history/')),
+          reason: 'the polling home screen must not fetch history');
+
+      await tester
+          .ensureVisible(find.byKey(const Key('open-trip-history-tile')));
+      await tester.tap(find.byKey(const Key('open-trip-history-tile')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trip history'), findsWidgets);
+      expect(fake.calls.where((c) => c == 'GET /driver/rides/history/'),
+          hasLength(1));
+      expect(find.text('Sarah Sharma'), findsOneWidget);
+    });
+
+    testWidgets('unrated says Rate, rated shows the score, cancelled neither',
+        (tester) async {
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/', body: [
+          tripJson(score: null),
+          cancelledTrip,
+        ]);
+      await pumpScreen(tester, const DriverTripHistoryScreen(), fake: fake);
+      await settle(tester);
+
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsOneWidget);
+      expect(find.byKey(const Key('rate-hint-$cancelledId')), findsNothing);
+      expect(find.byKey(const Key('rated-$cancelledId')), findsNothing);
+      expect(fake.calls.where((c) => c.contains('/rating/')), isEmpty,
+          reason: 'the history row carries the score');
+
+      await tester.tap(find.text('Cancelled'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PastRideScreen), findsNothing);
+    });
+
+    testWidgets('a rated trip shows the score', (tester) async {
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/', body: [tripJson(score: 4)]);
+      await pumpScreen(tester, const DriverTripHistoryScreen(), fake: fake);
+      await settle(tester);
+      expect(find.byKey(const Key('rated-$_rideId')), findsOneWidget);
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsNothing);
+    });
+
+    testWidgets(
+        'a skipped passenger can be rated later, and the row updates '
+        'without reloading', (tester) async {
+      useTallSurface(tester);
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/', body: [tripJson()])
+        ..on('GET', _driverRatingPath, body: {'rating': null})
+        ..on('POST', _driverRatingPath,
+            status: 201, body: ratingJson(score: 3));
+      await pumpScreen(tester, const DriverTripHistoryScreen(), fake: fake);
+      await settle(tester);
+
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Past ride'), findsOneWidget);
+      expect(find.text('MUJ2427010101'), findsOneWidget);
+      expect(find.text('Rate Sarah Sharma'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('open-rating')));
+      await tester.pumpAndSettle();
+      expect(find.text('Rate your passenger'), findsOneWidget);
+      await tapStar(tester, 'Overall', 3);
+      await tester.tap(find.byKey(const Key('submit-rating')));
+      await tester.pumpAndSettle();
+      expect(find.text('You rated Sarah 3 of 5'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('rated-$_rideId')), findsOneWidget);
+      expect(fake.calls.where((c) => c == 'GET /driver/rides/history/'),
+          hasLength(1));
+      expect(fake.calls, contains('POST $_driverRatingPath'));
+      expect(fake.calls, isNot(contains('POST $_ratingPath')));
+    });
+
+    testWidgets('a failed load says why', (tester) async {
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/',
+            status: 500, body: {'detail': 'Server error.'});
+      await pumpScreen(tester, const DriverTripHistoryScreen(), fake: fake);
+      await settle(tester);
+      expect(find.byType(ErrorPanel), findsOneWidget);
+    });
+
+    testWidgets('no trips yet says so', (tester) async {
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', '/driver/rides/history/', body: <Object>[]);
+      await pumpScreen(tester, const DriverTripHistoryScreen(), fake: fake);
+      await settle(tester);
+      expect(find.text('No trips yet'), findsOneWidget);
     });
   });
 }

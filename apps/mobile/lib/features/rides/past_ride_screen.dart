@@ -5,24 +5,33 @@ import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../ratings/models/ride_rating.dart';
 import '../ratings/rating_card.dart';
-import '../rides/models/ride.dart';
+import 'models/ride.dart';
 
-/// A finished ride, opened from history: what happened, and rating the driver.
+/// A finished ride, opened from history: what happened, and rating the
+/// other side. A student sees the driver and rates them; a driver
+/// ([asDriver]) sees the passenger and rates them.
 ///
-/// The live ride screen only follows the *active* ride, so without this a
+/// The live ride screens only follow *active* rides, so without this a
 /// completed ride could never be reopened, and so never rated. Everything
 /// shown comes from the history row already in hand; only the rating is
 /// fetched.
 class PastRideScreen extends StatelessWidget {
-  const PastRideScreen({required this.ride, super.key});
+  const PastRideScreen({required this.ride, this.asDriver = false, super.key});
 
   final Ride ride;
+  final bool asDriver;
+
+  /// Whether this ride can carry the viewer's rating: completed, with
+  /// someone on the other side to rate.
+  static bool rateable(Ride ride, {bool asDriver = false}) =>
+      ride.isCompleted && (asDriver ? ride.student : ride.driver) != null;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final driver = ride.driver;
     final vehicle = ride.vehicle;
+    final student = ride.student;
     final finished = ride.completedAt ?? ride.pickupAt;
 
     return Scaffold(
@@ -63,7 +72,7 @@ class PastRideScreen extends StatelessWidget {
               ),
             ),
           ),
-          if (driver != null) ...[
+          if (!asDriver && driver != null) ...[
             const SizedBox(height: 12),
             Card(
               margin: EdgeInsets.zero,
@@ -74,9 +83,26 @@ class PastRideScreen extends StatelessWidget {
               ),
             ),
           ],
-          if (ride.isCompleted && driver != null) ...[
+          if (asDriver && student != null) ...[
             const SizedBox(height: 12),
-            RatingCard(subject: RatingSubject.driverOf(ride)),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: Text(student.fullName),
+                subtitle: student.universityId.isEmpty
+                    ? null
+                    : Text(student.universityId),
+              ),
+            ),
+          ],
+          if (rateable(ride, asDriver: asDriver)) ...[
+            const SizedBox(height: 12),
+            RatingCard(
+              subject: asDriver
+                  ? RatingSubject.studentOf(ride)
+                  : RatingSubject.driverOf(ride),
+            ),
           ],
         ],
       ),

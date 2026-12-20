@@ -106,6 +106,13 @@ class RidesRepository {
     return rows.map(Ride.fromJson).toList();
   }
 
+  /// This driver's finished trips, newest first, each carrying the score
+  /// the driver gave the student (`my_rating_score`).
+  Future<List<Ride>> myTripHistory() async {
+    final rows = await _client.getList('/driver/rides/history/');
+    return rows.map(Ride.fromJson).toList();
+  }
+
   /// Accept an open request: REQUESTED -> ACCEPTED.
   Future<Ride> acceptRide(String id) async {
     final json = await _client.post('/driver/requests/$id/accept/');
