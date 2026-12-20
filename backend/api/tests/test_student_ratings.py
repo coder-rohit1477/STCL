@@ -6,6 +6,7 @@ request per ride.
 
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -190,4 +191,60 @@ def test_history_costs_the_same_queries_for_one_ride_or_many(api, student, compl
         )
     with CaptureQueriesContext(connection) as six:
         assert len(rider.get("/api/v1/rides/").json()) == 6
+    assert len(six) == len(one)
+
+
+# ------------------------------------------------------------ driver trip history
+
+HISTORY = "/api/v1/driver/rides/history/"
+
+
+def test_trip_history_lists_finished_trips_with_my_score(
+    api_factory, completed_ride, verified_online_driver, student
+):
+    driver = api_factory().login_as(verified_online_driver)
+    rows = driver.get(HISTORY).json()
+    assert [r["id"] for r in rows] == [str(completed_ride.public_id)]
+    assert rows[0]["student"]["full_name"] == student.full_name
+    assert rows[0]["my_rating_score"] is None
+
+    # The student's rating of the driver is not the driver's own.
+    api_factory().login_as(student).post(
+        f"/api/v1/rides/{completed_ride.public_id}/rating/", {"score": 1}
+    )
+    assert driver.get(HISTORY).json()[0]["my_rating_score"] is None
+
+    driver.post(url(completed_ride), {"score": 4})
+    assert driver.get(HISTORY).json()[0]["my_rating_score"] == 4
+
+
+def test_trip_history_leaves_out_rides_in_flight(api, in_progress_ride, verified_online_driver):
+    assert api.login_as(verified_online_driver).get(HISTORY).json() == []
+
+
+def test_trip_history_is_only_my_trips(api, completed_ride, second_driver):
+    assert api.login_as(second_driver).get(HISTORY).json() == []
+
+
+def test_trip_history_is_for_drivers(api, completed_ride, student):
+    assert api.get(HISTORY).status_code == 401
+    assert api.login_as(student).get(HISTORY).status_code == 403
+
+
+def test_trip_history_costs_the_same_queries_for_one_trip_or_many(
+    api, completed_ride, verified_online_driver
+):
+    from rides.models import Ride
+
+    client = api.login_as(verified_online_driver)
+    with CaptureQueriesContext(connection) as one:
+        client.get(HISTORY)
+    base = Ride.objects.get(pk=completed_ride.pk)
+    for _ in range(5):
+        base.pk = None
+        base.public_id = uuid.uuid4()
+        base.save()
+        base = Ride.objects.get(pk=completed_ride.pk)
+    with CaptureQueriesContext(connection) as six:
+        assert len(client.get(HISTORY).json()) == 6
     assert len(six) == len(one)

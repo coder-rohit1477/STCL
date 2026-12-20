@@ -8,13 +8,14 @@ action).
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from accounts.models import DriverProfile, StudentProfile
 from core import domain
 from engagement import services as engagement
-from engagement.models import Notification
+from engagement.models import Notification, Rating
 from rides import tracking
 from rides.models import Ride, RideLocationPing
 
@@ -188,6 +189,28 @@ def active_rides_for(driver: DriverProfile):
         .exclude(state__in=domain.TERMINAL_RIDE_STATES)
         .select_related("student", "student__user", "vehicle")
         .order_by("scheduled_for", "created_at")
+    )
+
+
+#: How many past trips the driver's history returns. A driver does a handful
+#: of trips a day, so this is months of history in one bounded query.
+DRIVER_HISTORY_LIMIT = 100
+
+
+def trip_history_for(driver: DriverProfile, *, rater):
+    """This driver's finished trips, newest first, each annotated with the
+    score *this driver* gave the student (`my_rating_score`), or null.
+
+    One query however many trips: the score is a subquery, not a lookup per
+    row, and filtered by rater so a student's rating of the driver is never
+    mistaken for the driver's own.
+    """
+    mine = Rating.objects.filter(ride=OuterRef("pk"), rated_by=rater)
+    return (
+        Ride.objects.filter(driver=driver, state__in=domain.TERMINAL_RIDE_STATES)
+        .select_related("student", "student__user", "vehicle")
+        .annotate(my_rating_score=Subquery(mine.values("score")[:1]))
+        .order_by("-created_at")[:DRIVER_HISTORY_LIMIT]
     )
 
 

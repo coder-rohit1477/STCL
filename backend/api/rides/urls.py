@@ -19,6 +19,7 @@ from rides.views import (
     DriverRideRatingView,
     DriverSimulateLocationView,
     DriverStartTripView,
+    DriverTripHistoryView,
     FareQuoteView,
     GuardianActiveRidesView,
     GuardianRideHistoryView,
@@ -49,6 +50,11 @@ urlpatterns = [
         "driver/rides/active/",
         DriverActiveRidesView.as_view(),
         name="driver-active-rides",
+    ),
+    path(
+        "driver/rides/history/",
+        DriverTripHistoryView.as_view(),
+        name="driver-trip-history",
     ),
     path(
         "driver/requests/<uuid:public_id>/accept/",

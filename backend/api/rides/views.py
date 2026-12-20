@@ -32,6 +32,7 @@ from rides.serializers import (
     CancelRideSerializer,
     DriverAvailabilitySerializer,
     DriverAvailabilityStateSerializer,
+    DriverTripHistorySerializer,
     FareQuoteRequestSerializer,
     FareQuoteSerializer,
     LocationInputSerializer,
@@ -232,6 +233,22 @@ class DriverActiveRidesView(ListAPIView):
 
     def get_queryset(self):
         return services.active_rides_for(_driver_profile(self.request))
+
+
+class DriverTripHistoryView(APIView):
+    """The calling driver's finished trips, newest first, with their own
+    rating of each student. Where a driver goes back to rate a passenger
+    they did not rate on the finished-trip screen."""
+
+    permission_classes = [IsDriver]
+
+    @extend_schema(
+        responses={200: DriverTripHistorySerializer(many=True)},
+        summary="List my past trips (newest first, last 100)",
+    )
+    def get(self, request):
+        trips = services.trip_history_for(_driver_profile(request), rater=request.user)
+        return Response(DriverTripHistorySerializer(trips, many=True).data)
 
 
 class DriverAcceptRideView(APIView):

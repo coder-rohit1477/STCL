@@ -222,6 +222,17 @@ class RideRequestSerializer(serializers.ModelSerializer):
         return dict(domain.RIDE_TYPE_CHOICES).get(ride.ride_type, ride.ride_type)
 
 
+class DriverTripHistorySerializer(RideRequestSerializer):
+    """A row of the driver's trip history: the ride, plus the score this
+    driver gave the student. Null means not rated (or not rateable)."""
+
+    my_rating_score = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta(RideRequestSerializer.Meta):
+        fields = (*RideRequestSerializer.Meta.fields, "my_rating_score")
+        read_only_fields = fields
+
+
 class RideCreateSerializer(_LocationMixin):
     """Input for creating a ride.
 
