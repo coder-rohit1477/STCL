@@ -45,8 +45,7 @@ Every password is `demo-pass-1234`.
 
 > With no Android SDK or Xcode, run the app in a browser with `make mobile-web`
 > (<http://localhost:5180>). The `curl` blocks below show the same data over the
-> API, for when no browser is to hand. Sign in again if a mobile session passes
-> five minutes.
+> API, for when no browser is to hand.
 
 ---
 
@@ -486,7 +485,7 @@ Say it plainly rather than being asked:
 
 ## Closing (15 seconds)
 
-> "1,694 automated tests — 1,349 backend, 152 in the panel and portal, 193 in
+> "1,718 automated tests — 1,354 backend, 152 in the panel and portal, 212 in
 > the Flutter app — plus four end-to-end scripts that drive the real HTTP API.
 > CI runs all of them on every pull request, and builds the app for the web.
 > The panel, the portal's fee payment and the app's driver screens were each

@@ -12,8 +12,36 @@ class FakeHttpClient extends http.BaseClient {
   FakeHttpClient();
 
   final Map<String, _Handler> _handlers = {};
+  final Map<String, List<_Handler>> _queues = {};
   final List<String> calls = [];
   final List<Map<String, dynamic>> bodies = [];
+
+  /// How long each answer takes, like a real network. Zero by default; set
+  /// it to observe what a screen shows while its data is still on the way.
+  Duration latency = Duration.zero;
+
+  /// The Authorization header of each request, in call order (null if none).
+  final List<String?> authHeaders = [];
+
+  final Set<String> _unreachable = {};
+
+  /// Make "METHOD /path" fail as an unreachable server does, with a
+  /// ClientException, instead of answering.
+  void unreachable(String method, String path) =>
+      _unreachable.add('${method.toUpperCase()} $path');
+
+  /// Undo [unreachable]: the server answers again.
+  void reachable(String method, String path) =>
+      _unreachable.remove('${method.toUpperCase()} $path');
+
+  /// Answer "METHOD /path" with [responses] in order, one per call; the last
+  /// one repeats. For "401, then 200" sequences such as a token refresh.
+  void queue(String method, String path, List<(int, Object)> responses) {
+    _queues['${method.toUpperCase()} $path'] = [
+      for (final (status, body) in responses)
+        _Handler(status: status, body: body),
+    ];
+  }
 
   void on(
     String method,
@@ -148,13 +176,23 @@ class FakeHttpClient extends http.BaseClient {
     final path = request.url.path.replaceFirst('/api/v1', '');
     final key = '${request.method} $path';
     calls.add(key);
+    authHeaders.add(request.headers['Authorization']);
 
     if (request is http.Request && request.body.isNotEmpty) {
       final decoded = jsonDecode(request.body);
       if (decoded is Map<String, dynamic>) bodies.add(decoded);
     }
 
-    final handler = _handlers[key];
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
+
+    if (_unreachable.contains(key)) {
+      throw http.ClientException('Connection refused', request.url);
+    }
+
+    final queued = _queues[key];
+    final handler = queued == null
+        ? _handlers[key]
+        : (queued.length > 1 ? queued.removeAt(0) : queued.first);
     if (handler == null) {
       return _respond(
         404,
@@ -460,7 +498,6 @@ const planQuoteJson = {
   'currency': 'INR',
   'pricing_model': 'FIXED',
 };
-
 
 /// A driver verification profile, shaped like the backend's serializer.
 Map<String, dynamic> driverProfileJson({

@@ -655,9 +655,10 @@ on screen wherever it matters:
   console errors and no request leaving the machine. This machine has no
   Android SDK, no Java runtime and an incomplete Xcode, so **no APK exists**
   and the app has not been seen on a phone or an emulator. Do not claim it has.
-- **A mobile sign-in lasts five minutes.** The app keeps its token in memory
-  and does not refresh it, so after five minutes calls fail with "Your session
-  has expired". Sign in again; a demo longer than that should expect it.
+- **A mobile sign-in lasts a day.** The app renews its 5-minute access token
+  by itself and remembers the sign-in across restarts. After a day it returns
+  to sign-in with "Your session has ended". To show the renewal live, start the
+  backend with `STCL_JWT_ACCESS_SECONDS=15` and wait twenty seconds.
 - The **admin panel** *has* been verified in a real browser (headless Chromium,
   157 checks across all eight screens, light and dark, 1440px and 390px, plus
   induced API failures). Screenshots were reviewed. That verification covers the

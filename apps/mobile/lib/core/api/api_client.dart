@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
+import 'token_store.dart';
 
 /// Thrown when the backend returns a non-2xx response.
 class ApiException implements Exception {
@@ -72,21 +73,67 @@ class NetworkException implements Exception {
 ///
 /// Handles the base URL, bearer-token injection, JSON decoding and error
 /// shaping. Feature calls live in repositories (see `features/rides`).
+///
+/// It also keeps the session alive. An access token lasts five minutes, so a
+/// 401 on an authenticated call is first treated as "expired": the client
+/// swaps its refresh token for a new access token **once** and retries the
+/// call. Concurrent 401s share that one refresh. Only when the refresh token
+/// itself is refused does the session end, through [onSessionExpired]. The
+/// web panel follows the same rule (`apps/admin/src/api/client.ts`).
 class ApiClient {
-  ApiClient({http.Client? httpClient, String? baseUrl})
+  ApiClient({http.Client? httpClient, String? baseUrl, TokenStore? tokenStore})
       : _http = httpClient ?? http.Client(),
-        _baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
+        _baseUrl = baseUrl ?? AppConfig.apiBaseUrl,
+        _store = tokenStore ?? MemoryTokenStore();
 
   final http.Client _http;
   final String _baseUrl;
+  final TokenStore _store;
 
   String? _accessToken;
+  String? _refreshToken;
+  Future<bool>? _refreshing;
 
-  void setAccessToken(String? token) => _accessToken = token;
+  /// Called when the session ends because the refresh token was refused:
+  /// expired after a day, or revoked. Not called on a network failure, which
+  /// says nothing about the session, nor on a sign-out the user asked for.
+  void Function()? onSessionExpired;
 
-  Map<String, String> get _headers => {
+  /// True while the client holds tokens, whether or not they are still valid.
+  bool get hasSession => _refreshToken != null;
+
+  /// Hold a freshly issued pair and save it for the next launch.
+  Future<void> startSession({
+    required String access,
+    required String refresh,
+  }) async {
+    _accessToken = access;
+    _refreshToken = refresh;
+    await _store.write(StoredTokens(access: access, refresh: refresh));
+  }
+
+  /// Load the pair saved by an earlier launch. True if there was one.
+  ///
+  /// The tokens are not checked here: the first call made with them will
+  /// refresh or end the session, exactly as it would mid-session.
+  Future<bool> restoreSession() async {
+    final tokens = await _store.read();
+    if (tokens == null) return false;
+    _accessToken = tokens.access;
+    _refreshToken = tokens.refresh;
+    return true;
+  }
+
+  /// Forget the tokens, here and on disk.
+  Future<void> endSession() async {
+    _accessToken = null;
+    _refreshToken = null;
+    await _store.clear();
+  }
+
+  Map<String, String> _headers(String? access) => {
         'Content-Type': 'application/json',
-        if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',
+        if (access != null) 'Authorization': 'Bearer $access',
       };
 
   Future<Map<String, dynamic>> get(String path) async {
@@ -125,27 +172,23 @@ class ApiClient {
     String path, [
     Map<String, dynamic>? payload,
   ]) async {
-    final uri = Uri.parse('$_baseUrl$path');
-    final http.Response response;
-    try {
-      response = switch (method) {
-        'POST' => await _http.post(
-            uri,
-            headers: _headers,
-            body: jsonEncode(payload ?? const <String, dynamic>{}),
-          ),
-        'DELETE' => await _http.delete(
-            uri,
-            headers: _headers,
-            body: payload == null ? null : jsonEncode(payload),
-          ),
-        _ => await _http.get(uri, headers: _headers),
-      };
-    } on http.ClientException catch (error) {
-      // Covers an unreachable server on every platform: package:http wraps a
-      // native SocketException in a ClientException, and the browser client
-      // throws one directly. Not importing dart:io keeps the web build working.
-      throw NetworkException(error);
+    final sentWith = _accessToken;
+    var response = await _request(method, path, payload, sentWith);
+
+    if (response.statusCode == 401 && sentWith != null && !_isAuthPath(path)) {
+      final session = _refreshToken;
+      // Another call may already have refreshed while this one was in flight;
+      // then the new token is simply used, with no second refresh.
+      final renewed = _accessToken != sentWith && _accessToken != null
+          ? true
+          : await _refreshAccess();
+      if (renewed) {
+        response = await _request(method, path, payload, _accessToken);
+      } else if (session != null && _refreshToken == session) {
+        // Refused, and not because the user signed out meanwhile.
+        await endSession();
+        onSessionExpired?.call();
+      }
     }
 
     Object? decoded;
@@ -166,6 +209,74 @@ class ApiClient {
       );
     }
     return decoded;
+  }
+
+  Future<http.Response> _request(
+    String method,
+    String path,
+    Map<String, dynamic>? payload,
+    String? access,
+  ) async {
+    final uri = Uri.parse('$_baseUrl$path');
+    final headers = _headers(access);
+    try {
+      return switch (method) {
+        'POST' => await _http.post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload ?? const <String, dynamic>{}),
+          ),
+        'DELETE' => await _http.delete(
+            uri,
+            headers: headers,
+            body: payload == null ? null : jsonEncode(payload),
+          ),
+        _ => await _http.get(uri, headers: headers),
+      };
+    } on http.ClientException catch (error) {
+      // Covers an unreachable server on every platform: package:http wraps a
+      // native SocketException in a ClientException, and the browser client
+      // throws one directly. Not importing dart:io keeps the web build working.
+      throw NetworkException(error);
+    }
+  }
+
+  /// Sign-in and refresh answer 401 for wrong credentials or a dead refresh
+  /// token; refreshing in response to those would loop.
+  static bool _isAuthPath(String path) => path.startsWith('/auth/token/');
+
+  /// One refresh at a time: every caller waiting on a 401 shares it.
+  Future<bool> _refreshAccess() =>
+      _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+
+  /// True with a new access token in hand; false if the refresh token was
+  /// refused. A network failure or a server error throws instead, because
+  /// neither means the session is over.
+  Future<bool> _doRefresh() async {
+    final refresh = _refreshToken;
+    if (refresh == null) return false;
+
+    final response = await _request(
+      'POST',
+      '/auth/token/refresh/',
+      {'refresh': refresh},
+      null,
+    );
+    if (_refreshToken != refresh) return false; // signed out meanwhile
+    if (response.statusCode == 401 || response.statusCode == 400) return false;
+    if (response.statusCode != 200) {
+      throw ApiException(
+        response.statusCode,
+        'POST /auth/token/refresh/ failed with ${response.statusCode}',
+      );
+    }
+
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final access = body['access'] as String;
+    // Present only if the backend rotates refresh tokens; kept if it does.
+    final rotated = body['refresh'] as String? ?? refresh;
+    await startSession(access: access, refresh: rotated);
+    return true;
   }
 
   Map<String, dynamic> _asMap(Object? decoded, String method, String path) {

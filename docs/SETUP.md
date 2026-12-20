@@ -156,7 +156,8 @@ own app, exactly as on a phone. Point it at another backend with
 `:5180` by default (`DJANGO_CORS_ALLOWED_ORIGINS`).
 
 The build serves Flutter's engine from this machine, not a CDN, so it works
-offline. A sign-in lasts five minutes (see the README's limits).
+offline. A sign-in is remembered across reloads and lasts a day (see the
+README's "Staying signed in").
 
 ## 5. Regenerating the shared contract
 
