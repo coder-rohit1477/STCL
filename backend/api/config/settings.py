@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -205,7 +206,38 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_REFERRER_POLICY = "same-origin"
 
+
 # ---------------------------------------------------------------- DRF / auth
+def _seconds(key: str, default: int) -> int:
+    raw = env(key, str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ImproperlyConfigured(
+            f"{key} must be a whole number of seconds, not {raw!r}."
+        ) from None
+    if value <= 0:
+        raise ImproperlyConfigured(f"{key} must be positive, not {value}.")
+    return value
+
+
+# Token lifetimes. The defaults are simplejwt's own: a 5-minute access token,
+# which the clients renew with a 1-day refresh token. Configurable so an
+# operator can tune them, and so a local run can make the access token expire
+# in seconds to watch the renewal happen. An access token outliving its refresh
+# token makes no sense, so that is refused at start.
+_JWT_ACCESS_SECONDS = _seconds("STCL_JWT_ACCESS_SECONDS", 5 * 60)
+_JWT_REFRESH_SECONDS = _seconds("STCL_JWT_REFRESH_SECONDS", 24 * 60 * 60)
+if _JWT_ACCESS_SECONDS >= _JWT_REFRESH_SECONDS:
+    raise ImproperlyConfigured(
+        "STCL_JWT_ACCESS_SECONDS must be shorter than STCL_JWT_REFRESH_SECONDS."
+    )
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(seconds=_JWT_ACCESS_SECONDS),
+    "REFRESH_TOKEN_LIFETIME": timedelta(seconds=_JWT_REFRESH_SECONDS),
+}
+
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
