@@ -24,8 +24,8 @@ Built as a university PBL prototype. The implementation tracks the project SRS a
 > build** (`make mobile-web`), checked in a real browser for the driver, student
 > and guardian roles, but it has never run on a phone or emulator and **no APK
 > exists**: the development machine has no Android SDK, no Java runtime and an
-> incomplete Xcode. The app keeps its sign-in in memory and does not yet refresh
-> its 5-minute access token, so a session ends after five minutes. Google Maps
+> incomplete Xcode. The app's tokens sit in `shared_preferences`, not the
+> platform keychain (see [Staying signed in](#staying-signed-in)). Google Maps
 > and Razorpay have never been contacted, because no keys are configured. Push,
 > SMS and calls are not implemented, and GPS is a labelled server-side
 > simulation. Monthly fees can be paid in the student portal through the
@@ -407,6 +407,35 @@ weekdays and whether unassigned students are billed are all settings; see
 cd backend/api && ./.venv/bin/python manage.py recompute_fees
 ```
 
+## Staying signed in
+
+An access token lasts **5 minutes**; a refresh token lasts **1 day**. Both
+clients, the web panel and the Flutter app, follow the same rule:
+
+```
+call ──► 401 ──► POST /auth/token/refresh/ (once) ──► 200 ──► retry the call
+                                    │
+                                    └─► 401 ──► session over: back to sign-in, saying why
+```
+
+- Calls that expire together **share one refresh**.
+- A network failure or a server error during refresh does **not** end the
+  session; nothing says the token is invalid.
+- The app saves its tokens, so a restart or reload resumes the sign-in. If the
+  backend is unreachable at launch, it offers **Retry** and keeps the sign-in.
+- Signing out removes the saved tokens. Each sign-in starts with fresh screen
+  state, so the next user on a shared device never sees the last one's cab,
+  rides or payments while their own load.
+- Lifetimes come from `STCL_JWT_ACCESS_SECONDS` and `STCL_JWT_REFRESH_SECONDS`
+  (defaults 300 and 86400); an access token outliving its refresh token is
+  refused at start.
+
+**Trade-off, stated:** the app stores tokens with `shared_preferences`
+(app-private storage on a phone, localStorage in a browser), not the platform
+keychain. `flutter_secure_storage` needs Android and iOS setup that cannot be
+built or checked on this machine. Refresh tokens are not revoked on sign-out
+(no token blacklist); they expire after a day.
+
 ## Ratings and driver standing
 
 A student rates a driver **after a completed ride**, with an overall score and
@@ -527,9 +556,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1349 |
+| Backend | `make test-backend` | 1354 |
 | Admin + student portal | `make test-admin` | 152 |
-| Mobile widget tests | `make test-mobile` | 193 |
+| Mobile widget tests | `make test-mobile` | 212 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 
