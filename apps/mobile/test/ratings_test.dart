@@ -1,11 +1,14 @@
-// A student rates the driver who completed their ride: from history, through
-// the rating form, to the stored rating shown back. Driven through the real
-// client stack against a scripted HTTP layer.
+// Rating goes both ways. A student rates the driver who completed their ride
+// (from history, through the form, to the stored rating shown back), and a
+// driver rates the student they carried. Driven through the real client stack
+// against a scripted HTTP layer.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stcl_mobile/features/ratings/models/ride_rating.dart';
-import 'package:stcl_mobile/features/ratings/rate_driver_screen.dart';
+import 'package:stcl_mobile/features/driver/driver_active_ride_screen.dart';
+import 'package:stcl_mobile/features/ratings/rating_card.dart';
+import 'package:stcl_mobile/features/ratings/rating_screen.dart';
 import 'package:stcl_mobile/features/rides/models/ride.dart';
 import 'package:stcl_mobile/features/student/past_ride_screen.dart';
 import 'package:stcl_mobile/features/student/ride_history_screen.dart';
@@ -25,6 +28,17 @@ Map<String, dynamic> completedRideJson({String id = _rideId}) => rideJson(
     );
 
 Ride completedRide() => Ride.fromJson(completedRideJson());
+RatingSubject driverSubject() => RatingSubject.driverOf(completedRide());
+
+/// The same ride as the driver's API returns it: it names the student.
+Ride driversCompletedRide() => Ride.fromJson(rideJson(
+      id: _rideId,
+      state: 'COMPLETED',
+      stateLabel: 'Completed',
+      student: studentJson,
+      vehicle: vehicleJson,
+    ));
+const _driverRatingPath = '/driver/rides/$_rideId/rating/';
 
 Map<String, dynamic> ratingJson({
   int score = 4,
@@ -60,11 +74,11 @@ void main() {
     });
   });
 
-  group('RateDriverScreen', () {
+  group('RatingScreen', () {
     testWidgets('cannot be sent until an overall score is chosen',
         (tester) async {
       useTallSurface(tester);
-      await pumpScreen(tester, RateDriverScreen(ride: completedRide()),
+      await pumpScreen(tester, RatingScreen(subject: driverSubject()),
           fake: FakeHttpClient());
 
       FilledButton submit() =>
@@ -84,7 +98,7 @@ void main() {
         ..on('POST', _ratingPath,
             status: 201, body: ratingJson(punctuality: 5, comment: 'On time'));
       final controllers = await pumpScreen(
-          tester, RateDriverScreen(ride: completedRide()),
+          tester, RatingScreen(subject: driverSubject()),
           fake: fake);
 
       await tapStar(tester, 'Overall', 4);
@@ -100,7 +114,7 @@ void main() {
       expect(fake.calls, ['POST $_ratingPath']);
       expect(fake.bodies.single,
           {'score': 4, 'punctuality': 5, 'comment': 'On time'});
-      expect(controllers.ratings.ratingFor(_rideId)!.score, 4);
+      expect(controllers.ratings.ratingFor(driverSubject())!.score, 4);
     });
 
     testWidgets('a double tap sends one rating', (tester) async {
@@ -108,7 +122,7 @@ void main() {
       final fake = FakeHttpClient()
         ..on('POST', _ratingPath, status: 201, body: ratingJson())
         ..latency = const Duration(milliseconds: 300);
-      await pumpScreen(tester, RateDriverScreen(ride: completedRide()),
+      await pumpScreen(tester, RatingScreen(subject: driverSubject()),
           fake: fake);
 
       await tapStar(tester, 'Overall', 4);
@@ -133,7 +147,7 @@ void main() {
         // The follow-up check succeeds and finds no rating: the submit's own
         // reason must still be what the student reads.
         ..on('GET', _ratingPath, body: {'rating': null});
-      await pumpScreen(tester, RateDriverScreen(ride: completedRide()),
+      await pumpScreen(tester, RatingScreen(subject: driverSubject()),
           fake: fake);
 
       await tapStar(tester, 'Overall', 3);
@@ -141,12 +155,12 @@ void main() {
       await settle(tester);
 
       expect(find.text(reason), findsOneWidget);
-      expect(find.byType(RateDriverScreen), findsOneWidget);
+      expect(find.byType(RatingScreen), findsOneWidget);
     });
 
     testWidgets('every star has a spoken label', (tester) async {
       useTallSurface(tester);
-      await pumpScreen(tester, RateDriverScreen(ride: completedRide()),
+      await pumpScreen(tester, RatingScreen(subject: driverSubject()),
           fake: FakeHttpClient());
       expect(find.byTooltip('Overall: 4 of 5 stars'), findsOneWidget);
       expect(find.byTooltip('Driving: 1 of 5 stars'), findsOneWidget);
@@ -165,7 +179,7 @@ void main() {
           fake: fake);
 
       expect(find.text('Rate David Kumar'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('open-rate-driver')));
+      await tester.tap(find.byKey(const Key('open-rating')));
       await tester.pumpAndSettle();
       await tapStar(tester, 'Overall', 4);
       await tester.enterText(
@@ -173,10 +187,10 @@ void main() {
       await tester.tap(find.byKey(const Key('submit-rating')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(RateDriverScreen), findsNothing);
+      expect(find.byType(RatingScreen), findsNothing);
       expect(find.text('You rated David 4 of 5'), findsOneWidget);
       expect(find.text('“Smooth drive”'), findsOneWidget);
-      expect(find.byKey(const Key('open-rate-driver')), findsNothing);
+      expect(find.byKey(const Key('open-rating')), findsNothing);
     });
 
     testWidgets('a rated ride shows the rating and offers no second one',
@@ -188,7 +202,7 @@ void main() {
           fake: fake);
 
       expect(find.text('You rated David 5 of 5'), findsOneWidget);
-      expect(find.byKey(const Key('open-rate-driver')), findsNothing);
+      expect(find.byKey(const Key('open-rating')), findsNothing);
     });
 
     testWidgets(
@@ -205,15 +219,15 @@ void main() {
       await pumpScreen(tester, PastRideScreen(ride: completedRide()),
           fake: fake);
 
-      await tester.tap(find.byKey(const Key('open-rate-driver')));
+      await tester.tap(find.byKey(const Key('open-rating')));
       await tester.pumpAndSettle();
       await tapStar(tester, 'Overall', 2);
       await tester.tap(find.byKey(const Key('submit-rating')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(RateDriverScreen), findsNothing);
+      expect(find.byType(RatingScreen), findsNothing);
       expect(find.text('You rated David 5 of 5'), findsOneWidget);
-      expect(find.byKey(const Key('open-rate-driver')), findsNothing);
+      expect(find.byKey(const Key('open-rating')), findsNothing);
     });
 
     testWidgets('a failed check offers Retry, not a rating form',
@@ -224,12 +238,12 @@ void main() {
           fake: fake);
 
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.byKey(const Key('open-rate-driver')), findsNothing);
+      expect(find.byKey(const Key('open-rating')), findsNothing);
 
       fake.on('GET', _ratingPath, body: {'rating': null});
       await tester.tap(find.text('Retry'));
       await settle(tester);
-      expect(find.byKey(const Key('open-rate-driver')), findsOneWidget);
+      expect(find.byKey(const Key('open-rating')), findsOneWidget);
     });
   });
 
@@ -259,6 +273,152 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PastRideScreen), findsOneWidget);
       expect(find.text('Rate David Kumar'), findsOneWidget);
+    });
+  });
+
+  group('A driver rates the student', () {
+    testWidgets(
+        'a completed ride offers it, with passenger aspects only, and sends '
+        'to the driver endpoint', (tester) async {
+      useTallSurface(tester);
+      final fake = FakeHttpClient()
+        ..stubDriver()
+        ..on('GET', _driverRatingPath, body: {'rating': null})
+        ..on('POST', _driverRatingPath,
+            status: 201,
+            body: ratingJson(score: 5, punctuality: 5, comment: 'Ready'));
+      await pumpScreen(
+          tester, DriverActiveRideScreen(ride: driversCompletedRide()),
+          fake: fake);
+      await settle(tester);
+
+      expect(find.text('Rate Sarah Sharma'), findsOneWidget);
+      expect(find.text('Only the transport office sees it'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('open-rating')));
+      await tester.tap(find.byKey(const Key('open-rating')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rate your passenger'), findsOneWidget);
+      expect(find.text('On time'), findsOneWidget);
+      expect(find.text('Behaviour'), findsOneWidget);
+      expect(find.text('Safety'), findsNothing,
+          reason: 'not a passenger aspect');
+      expect(find.text('Driving'), findsNothing,
+          reason: 'not a passenger aspect');
+      expect(find.textContaining('Sarah will not see this'), findsOneWidget);
+
+      await tapStar(tester, 'Overall', 5);
+      await tapStar(tester, 'On time', 5);
+      await tester.enterText(find.byKey(const Key('rating-comment')), 'Ready');
+      await tester.tap(find.byKey(const Key('submit-rating')));
+      await tester.pumpAndSettle();
+
+      expect(fake.calls.where((c) => c == 'POST $_driverRatingPath'),
+          hasLength(1));
+      expect(
+          fake.bodies.last, {'score': 5, 'punctuality': 5, 'comment': 'Ready'});
+      expect(fake.calls, isNot(contains('POST $_ratingPath')));
+      expect(find.text('You rated Sarah 5 of 5'), findsOneWidget);
+    });
+
+    testWidgets('a ride still under way offers no rating', (tester) async {
+      final fake = FakeHttpClient()..stubDriver();
+      await pumpScreen(
+        tester,
+        DriverActiveRideScreen(
+          ride: Ride.fromJson(rideJson(
+            id: _rideId,
+            state: 'IN_PROGRESS',
+            stateLabel: 'In progress',
+            student: studentJson,
+            vehicle: vehicleJson,
+            allowedTransitions: const ['COMPLETED'],
+          )),
+        ),
+        fake: fake,
+      );
+      expect(find.byType(RatingCard), findsNothing);
+      expect(fake.calls, isNot(contains('GET $_driverRatingPath')));
+    });
+
+    test('the two directions are remembered apart', () {
+      final asStudent = RatingSubject.driverOf(completedRide());
+      final asDriver = RatingSubject.studentOf(driversCompletedRide());
+      expect(asStudent.path, isNot(asDriver.path));
+      expect(asStudent.isDriver, isTrue);
+      expect(asDriver.isDriver, isFalse);
+    });
+  });
+
+  group('History hint', () {
+    Future<Controllers> pumpHistory(
+        WidgetTester tester, FakeHttpClient fake) async {
+      final controllers =
+          await pumpScreen(tester, const RideHistoryScreen(), fake: fake);
+      await controllers.student.refresh();
+      await tester.pumpAndSettle();
+      return controllers;
+    }
+
+    testWidgets('an unrated completed ride says "Rate", with no rating call',
+        (tester) async {
+      final fake = FakeHttpClient()
+        ..stubStudent(
+            history: [completedRideJson()..['my_rating_score'] = null]);
+      await pumpHistory(tester, fake);
+
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsOneWidget);
+      expect(fake.calls.where((c) => c.contains('/rating/')), isEmpty,
+          reason: 'the history row carries the score: no request per ride');
+    });
+
+    testWidgets('a rated one shows the score instead', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final fake = FakeHttpClient()
+        ..stubStudent(history: [completedRideJson()..['my_rating_score'] = 4]);
+      await pumpHistory(tester, fake);
+
+      expect(find.byKey(const Key('rated-$_rideId')), findsOneWidget);
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('You rated this ride 4 of 5')),
+          findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('a cancelled ride has no hint', (tester) async {
+      final fake = FakeHttpClient()
+        ..stubStudent(history: [
+          rideJson(id: _rideId, state: 'CANCELLED', stateLabel: 'Cancelled'),
+        ]);
+      await pumpHistory(tester, fake);
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsNothing);
+      expect(find.byKey(const Key('rated-$_rideId')), findsNothing);
+    });
+
+    testWidgets('rating a ride updates its hint without reloading history',
+        (tester) async {
+      useTallSurface(tester);
+      final fake = FakeHttpClient()
+        ..stubStudent(
+            history: [completedRideJson()..['my_rating_score'] = null])
+        ..on('GET', _ratingPath, body: {'rating': null})
+        ..on('POST', _ratingPath, status: 201, body: ratingJson(score: 3));
+      await pumpHistory(tester, fake);
+      final historyLoads = fake.calls.where((c) => c == 'GET /rides/').length;
+
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-rating')));
+      await tester.pumpAndSettle();
+      await tapStar(tester, 'Overall', 3);
+      await tester.tap(find.byKey(const Key('submit-rating')));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('rated-$_rideId')), findsOneWidget);
+      expect(find.byKey(const Key('rate-hint-$_rideId')), findsNothing);
+      expect(fake.calls.where((c) => c == 'GET /rides/').length, historyLoads);
     });
   });
 }

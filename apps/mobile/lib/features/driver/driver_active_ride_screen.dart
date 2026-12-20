@@ -7,6 +7,8 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../maps/ride_map_view.dart';
+import '../ratings/models/ride_rating.dart';
+import '../ratings/rating_card.dart';
 import '../rides/models/ride.dart';
 import '../rides/models/ride_track.dart';
 import '../rides/ride_controllers.dart';
@@ -242,6 +244,12 @@ class _DriverActiveRideScreenState extends State<DriverActiveRideScreen> {
           if (_ride.isTerminal) ...[
             const SizedBox(height: 12),
             _TerminalNotice(ride: _ride),
+          ],
+
+          // Rating goes both ways: the driver says how the passenger was.
+          if (_ride.isCompleted && _ride.student != null) ...[
+            const SizedBox(height: 12),
+            RatingCard(subject: RatingSubject.studentOf(_ride)),
           ],
 
           const SizedBox(height: 12),

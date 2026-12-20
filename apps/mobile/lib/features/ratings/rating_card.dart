@@ -1,29 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../rides/models/ride.dart';
-import 'rate_driver_screen.dart';
+import 'models/ride_rating.dart';
+import 'rating_screen.dart';
 import 'ratings_controller.dart';
 
-/// On a completed ride: the student's rating of the driver, or the way to
+/// On a completed ride: the caller's rating of the other side, or the way to
 /// leave one. A ride can be rated once, so a rated ride offers no second go.
-class RateDriverCard extends StatefulWidget {
-  const RateDriverCard({required this.ride, super.key});
+class RatingCard extends StatefulWidget {
+  const RatingCard({required this.subject, super.key});
 
-  final Ride ride;
+  final RatingSubject subject;
 
   @override
-  State<RateDriverCard> createState() => _RateDriverCardState();
+  State<RatingCard> createState() => _RatingCardState();
 }
 
-class _RateDriverCardState extends State<RateDriverCard> {
+class _RatingCardState extends State<RatingCard> {
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final controller = context.read<RatingsController>();
-      if (!controller.isKnown(widget.ride.id)) controller.load(widget.ride.id);
+      if (!controller.isKnown(widget.subject)) {
+        controller.load(widget.subject);
+      }
     });
   }
 
@@ -31,38 +33,37 @@ class _RateDriverCardState extends State<RateDriverCard> {
   Widget build(BuildContext context) {
     final controller = context.watch<RatingsController>();
     final theme = Theme.of(context);
-    final rideId = widget.ride.id;
-    final driver = widget.ride.driver?.fullName ?? 'your driver';
-    final firstName = driver.split(' ').first;
+    final subject = widget.subject;
+    final name = subject.name;
 
-    if (!controller.isKnown(rideId)) {
+    if (!controller.isKnown(subject)) {
       return Card(
-        key: const Key('rate-driver-card'),
+        key: const Key('rating-card'),
         margin: EdgeInsets.zero,
         child: ListTile(
           leading: const Icon(Icons.star_outline),
-          title: Text('Rate $driver'),
+          title: Text('Rate $name'),
           subtitle: Text(controller.busy
               ? 'Checking…'
               : (controller.error ?? 'Checking…')),
           trailing: controller.busy
               ? null
               : TextButton(
-                  onPressed: () => controller.load(rideId),
+                  onPressed: () => controller.load(subject),
                   child: const Text('Retry'),
                 ),
         ),
       );
     }
 
-    final rating = controller.ratingFor(rideId);
+    final rating = controller.ratingFor(subject);
     if (rating != null) {
       return Card(
-        key: const Key('rate-driver-card'),
+        key: const Key('rating-card'),
         margin: EdgeInsets.zero,
         child: ListTile(
           leading: Icon(Icons.star_rounded, color: theme.colorScheme.primary),
-          title: Text('You rated $firstName ${rating.score} of 5',
+          title: Text('You rated ${subject.firstName} ${rating.score} of 5',
               key: const Key('my-rating')),
           subtitle: rating.comment.isEmpty
               ? const Text('Thanks for your feedback.')
@@ -72,17 +73,17 @@ class _RateDriverCardState extends State<RateDriverCard> {
     }
 
     return Card(
-      key: const Key('rate-driver-card'),
+      key: const Key('rating-card'),
       margin: EdgeInsets.zero,
       child: ListTile(
-        key: const Key('open-rate-driver'),
+        key: const Key('open-rating'),
         leading: const Icon(Icons.star_outline),
-        title: Text('Rate $driver'),
-        subtitle: const Text('Your score and comment help other students'),
+        title: Text('Rate $name'),
+        subtitle: Text(subject.inviteText),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<bool>(
-            builder: (_) => RateDriverScreen(ride: widget.ride),
+            builder: (_) => RatingScreen(subject: subject),
           ),
         ),
       ),

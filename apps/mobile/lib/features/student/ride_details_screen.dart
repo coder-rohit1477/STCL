@@ -7,7 +7,8 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../complaints/complaints_screen.dart';
-import '../ratings/rate_driver_card.dart';
+import '../ratings/models/ride_rating.dart';
+import '../ratings/rating_card.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import '../maps/ride_map_view.dart';
@@ -261,7 +262,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       ],
       if (ride.isCompleted && ride.driver != null) ...[
         const SizedBox(height: 12),
-        RateDriverCard(ride: ride),
+        RatingCard(subject: RatingSubject.driverOf(ride)),
       ],
       // Reporting a problem is offered once the ride is over: it is a complaint
       // about what happened, and filing one never changes the ride's state.

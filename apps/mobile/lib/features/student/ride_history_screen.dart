@@ -6,6 +6,8 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
+import '../ratings/models/ride_rating.dart';
+import '../ratings/ratings_controller.dart';
 import '../rides/ride_controllers.dart';
 import 'past_ride_screen.dart';
 
@@ -124,11 +126,61 @@ class RideHistoryCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (opensPastRide(ride)) _RatingHint(ride: ride),
                 ],
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// "Rate" on a completed ride the student has not rated, or their score on
+/// one they have. Costs no request: the history row carries the student's
+/// score, and a rating sent since then is already in the controller.
+class _RatingHint extends StatelessWidget {
+  const _RatingHint({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final sent = context.select<RatingsController, int?>(
+      (c) => c.ratingFor(RatingSubject.driverOf(ride))?.score,
+    );
+    final score = sent ?? ride.myRatingScore;
+
+    if (score != null) {
+      return Semantics(
+        label: 'You rated this ride $score of 5',
+        child: ExcludeSemantics(
+          child: Row(
+            key: Key('rated-${ride.id}'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.star_rounded, size: 16, color: scheme.primary),
+              const SizedBox(width: 2),
+              Text('$score', style: theme.textTheme.labelMedium),
+            ],
+          ),
+        ),
+      );
+    }
+    return Container(
+      key: Key('rate-hint-${ride.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Rate',
+        style: theme.textTheme.labelMedium
+            ?.copyWith(color: scheme.onPrimaryContainer),
       ),
     );
   }

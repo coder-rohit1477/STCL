@@ -97,6 +97,7 @@ class Ride {
     this.cancelledByRole,
     this.hasArrived = false,
     this.isTrackable = false,
+    this.myRatingScore,
     this.allowedTransitions = const [],
   });
 
@@ -141,6 +142,7 @@ class Ride {
           : Role.fromWire(json['cancelled_by_role'] as String),
       hasArrived: json['has_arrived'] as bool? ?? false,
       isTrackable: json['is_trackable'] as bool? ?? false,
+      myRatingScore: json['my_rating_score'] as int?,
       allowedTransitions: (json['allowed_transitions'] as List<dynamic>? ?? [])
           .map((value) => RideState.fromWire(value as String))
           .toList(),
@@ -186,6 +188,10 @@ class Ride {
 
   /// True while live driver location is meaningful (server's judgement).
   final bool isTrackable;
+
+  /// The score the student gave this ride's driver, from the history list
+  /// only; null when unrated or when the payload does not carry it.
+  final int? myRatingScore;
 
   final List<RideState> allowedTransitions;
 

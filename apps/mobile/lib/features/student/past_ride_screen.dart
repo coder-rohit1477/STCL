@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
-import '../ratings/rate_driver_card.dart';
+import '../ratings/models/ride_rating.dart';
+import '../ratings/rating_card.dart';
 import '../rides/models/ride.dart';
 
 /// A finished ride, opened from history: what happened, and rating the driver.
@@ -75,7 +76,7 @@ class PastRideScreen extends StatelessWidget {
           ],
           if (ride.isCompleted && driver != null) ...[
             const SizedBox(height: 12),
-            RateDriverCard(ride: ride),
+            RatingCard(subject: RatingSubject.driverOf(ride)),
           ],
         ],
       ),

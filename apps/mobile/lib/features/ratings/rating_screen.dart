@@ -2,44 +2,34 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../shared/feedback.dart';
-import '../rides/models/ride.dart';
 import 'models/ride_rating.dart';
 import 'ratings_controller.dart';
 
-/// Rate the driver who completed a ride.
+/// Rate the other side of a completed ride: a student their driver, or a
+/// driver their student.
 ///
 /// The overall score is required; each aspect is optional and stays unrated
-/// (null, never zero) unless the student picks one. Pops `true` once the
+/// (null, never zero) unless the rater picks one. Pops `true` once the
 /// backend has stored the rating.
-class RateDriverScreen extends StatefulWidget {
-  const RateDriverScreen({required this.ride, super.key});
+class RatingScreen extends StatefulWidget {
+  const RatingScreen({required this.subject, super.key});
 
-  final Ride ride;
+  final RatingSubject subject;
 
   @override
-  State<RateDriverScreen> createState() => _RateDriverScreenState();
+  State<RatingScreen> createState() => _RatingScreenState();
 }
 
-class _RateDriverScreenState extends State<RateDriverScreen> {
+class _RatingScreenState extends State<RatingScreen> {
   int? _score;
-  final Map<String, int?> _aspects = {
-    'punctuality': null,
-    'behaviour': null,
-    'safety': null,
-    'driving_quality': null,
+  late final Map<String, int?> _aspects = {
+    for (final aspect in widget.subject.aspects) aspect.field: null,
   };
   final _comment = TextEditingController();
 
   /// Why the last submit failed. Held here, not read from the controller:
   /// the reload that follows a failure would clear the controller's error.
   String? _submitError;
-
-  static const _aspectLabels = {
-    'punctuality': 'Punctuality',
-    'behaviour': 'Behaviour',
-    'safety': 'Safety',
-    'driving_quality': 'Driving',
-  };
 
   @override
   void dispose() {
@@ -51,8 +41,9 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
     final score = _score;
     if (score == null) return;
     final controller = context.read<RatingsController>();
+    final subject = widget.subject;
     final ok = await controller.submit(
-      widget.ride.id,
+      subject,
       RatingDraft(
         score: score,
         punctuality: _aspects['punctuality'],
@@ -71,9 +62,9 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
     // Rated already, from another device say: learn what is stored. If there
     // is a rating, this form has nothing left to do, so close it and let the
     // ride screen show the rating that counts.
-    await controller.load(widget.ride.id);
+    await controller.load(subject);
     if (!mounted) return;
-    if (controller.ratingFor(widget.ride.id) != null) {
+    if (controller.ratingFor(subject) != null) {
       Navigator.of(context).pop(false);
       return;
     }
@@ -84,19 +75,19 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<RatingsController>();
     final theme = Theme.of(context);
-    final driver = widget.ride.driver?.fullName ?? 'your driver';
+    final subject = widget.subject;
     final submitting = controller.submitting;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Rate your driver')),
+      appBar: AppBar(title: Text(subject.title)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          Text('How was your ride with $driver?',
+          Text('How was your ride with ${subject.name}?',
               style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
           Text(
-            '${widget.ride.pickupAddress} to ${widget.ride.dropoffAddress}',
+            subject.route,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.outline),
           ),
@@ -157,8 +148,7 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Column(
                 children: [
-                  for (final MapEntry(key: key, value: label)
-                      in _aspectLabels.entries)
+                  for (final (field: key, :label) in subject.aspects)
                     Row(
                       children: [
                         Expanded(child: Text(label)),
@@ -193,7 +183,7 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
             ),
           ),
           Text(
-            '$driver will see your score and comment, but not your name.',
+            subject.privacyNote,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.outline),
           ),
