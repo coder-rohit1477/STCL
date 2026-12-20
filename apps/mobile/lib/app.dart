@@ -46,46 +46,58 @@ class StclApp extends StatelessWidget {
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
     // screen mounts, so the unused one costs nothing.
-    return MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => Session(client: client)),
-        ChangeNotifierProvider(
-          create: (_) => StudentRidesController(repository),
+    // Session sits above everything and lives as long as the app. Every
+    // other controller holds one user's data, so the whole set is rebuilt
+    // whenever the signed-in user changes (Session.epoch): the next user can
+    // never be shown the last one's cab, rides or payments while their own
+    // are loading. Rebuilding the MaterialApp also closes any open screen.
+    return ChangeNotifierProvider(
+      // Resumes a sign-in saved by an earlier launch, if main() loaded one.
+      create: (_) => Session(client: client)..restore(),
+      child: Builder(
+        builder: (context) => MultiProvider(
+          key: ValueKey(context.select<Session, int>((s) => s.epoch)),
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => StudentRidesController(repository),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => DriverRidesController(repository),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => RideTrackingController(repository),
+            ),
+            ChangeNotifierProvider(create: (_) => SosController(safety)),
+            ChangeNotifierProvider(
+              create: (_) => NotificationsController(notifications),
+            ),
+            ChangeNotifierProvider(
+                create: (_) => GuardianController(guardians)),
+            ChangeNotifierProvider(create: (_) => PaymentsController(payments)),
+            ChangeNotifierProvider(
+              create: (_) => SubscriptionsController(payments),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => VerificationController(verification),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => ComplaintsController(complaints),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => DriverCommuteController(commute),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => DriverPerformanceController(commute),
+            ),
+          ],
+          child: MaterialApp(
+            title: 'STCL',
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(Brightness.light),
+            darkTheme: buildTheme(Brightness.dark),
+            home: const _RoleGate(),
+          ),
         ),
-        ChangeNotifierProvider(
-          create: (_) => DriverRidesController(repository),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => RideTrackingController(repository),
-        ),
-        ChangeNotifierProvider(create: (_) => SosController(safety)),
-        ChangeNotifierProvider(
-          create: (_) => NotificationsController(notifications),
-        ),
-        ChangeNotifierProvider(create: (_) => GuardianController(guardians)),
-        ChangeNotifierProvider(create: (_) => PaymentsController(payments)),
-        ChangeNotifierProvider(
-          create: (_) => SubscriptionsController(payments),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => VerificationController(verification),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => ComplaintsController(complaints),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => DriverCommuteController(commute),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => DriverPerformanceController(commute),
-        ),
-      ],
-      child: MaterialApp(
-        title: 'STCL',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        home: const _RoleGate(),
       ),
     );
   }
@@ -98,6 +110,12 @@ class _RoleGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
+    if (session.restoring) return const _RestoringScreen();
+    if (session.restoreError != null) {
+      return _RestoreFailedScreen(message: session.restoreError!);
+    }
+    // A session can end on any screen. No route is popped here: the epoch
+    // change above rebuilds the MaterialApp, which closes every open screen.
     if (!session.isSignedIn) return const SignInScreen();
 
     final (title, body) = switch (session.role!) {
@@ -122,6 +140,69 @@ class _RoleGate extends StatelessWidget {
         ],
       ),
       body: body,
+    );
+  }
+}
+
+/// Shown for the moment a saved sign-in is checked at launch.
+class _RestoringScreen extends StatelessWidget {
+  const _RestoringScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Signing you back in…'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A saved sign-in could not be checked because the backend was unreachable.
+///
+/// Nothing says the sign-in is invalid, so it is kept: Retry tries it again,
+/// and only "Sign in again" throws it away.
+class _RestoreFailedScreen extends StatelessWidget {
+  const _RestoreFailedScreen({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.read<Session>();
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined, size: 40),
+              const SizedBox(height: 12),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              FilledButton(
+                key: const Key('restore-retry'),
+                onPressed: session.restore,
+                child: const Text('Retry'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('restore-sign-in'),
+                onPressed: session.signOut,
+                child: const Text('Sign in again'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
