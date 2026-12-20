@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { fetchStudents } from "../api/admin";
-import { dateTime } from "../ui/format";
+import { dateTime, ratingWithCount } from "../ui/format";
 import {
   EmptyState,
   ErrorPanel,
@@ -20,6 +20,7 @@ const HEADERS = [
   "Verification",
   "Rides",
   "Guardians",
+  "Rated by drivers",
   "Joined",
 ] as const;
 
@@ -90,6 +91,9 @@ export function StudentsScreen() {
                 </td>
                 <td className="numeric">{student.ride_count}</td>
                 <td className="numeric">{student.guardian_count}</td>
+                <td className="numeric">
+                  {ratingWithCount(student.average_rating, student.ratings_count)}
+                </td>
                 <td>{dateTime(student.created_at)}</td>
               </tr>
             ))}

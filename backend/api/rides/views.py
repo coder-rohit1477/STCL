@@ -7,6 +7,7 @@ ride they are not party to.
 
 from __future__ import annotations
 
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -19,9 +20,11 @@ from accounts import services as accounts_services
 from core import domain
 from core.permissions import IsDriver, IsGuardian, IsStudent, IsVerifiedDriver
 from engagement import ratings
+from engagement.models import Rating
 from engagement.rating_serializers import (
     RatingSerializer,
     RatingSubmitSerializer,
+    StudentRatingSubmitSerializer,
 )
 from rides import maps, services, tracking
 from rides.models import Ride
@@ -29,6 +32,7 @@ from rides.serializers import (
     CancelRideSerializer,
     DriverAvailabilitySerializer,
     DriverAvailabilityStateSerializer,
+    DriverTripHistorySerializer,
     FareQuoteRequestSerializer,
     FareQuoteSerializer,
     LocationInputSerializer,
@@ -37,6 +41,7 @@ from rides.serializers import (
     RideRequestSerializer,
     RideSerializer,
     RideTrackSerializer,
+    StudentRideHistorySerializer,
     quote_payload,
 )
 
@@ -96,16 +101,18 @@ class StudentRideListCreateView(APIView):
     permission_classes = [IsStudent]
 
     @extend_schema(
-        responses={200: RideSerializer(many=True)},
+        responses={200: StudentRideHistorySerializer(many=True)},
         summary="List my rides (newest first)",
     )
     def get(self, request):
+        mine = Rating.objects.filter(ride=OuterRef("pk"), rated_by=request.user)
         rides = (
             Ride.objects.filter(student=_student_profile(request))
-            .select_related("driver", "driver__user", "vehicle")
+            .select_related("driver", "driver__user", "vehicle", "cancelled_by")
+            .annotate(my_rating_score=Subquery(mine.values("score")[:1]))
             .order_by("-created_at")
         )
-        return Response(RideSerializer(rides, many=True).data)
+        return Response(StudentRideHistorySerializer(rides, many=True).data)
 
     @extend_schema(
         request=RideCreateSerializer,
@@ -226,6 +233,22 @@ class DriverActiveRidesView(ListAPIView):
 
     def get_queryset(self):
         return services.active_rides_for(_driver_profile(self.request))
+
+
+class DriverTripHistoryView(APIView):
+    """The calling driver's finished trips, newest first, with their own
+    rating of each student. Where a driver goes back to rate a passenger
+    they did not rate on the finished-trip screen."""
+
+    permission_classes = [IsDriver]
+
+    @extend_schema(
+        responses={200: DriverTripHistorySerializer(many=True)},
+        summary="List my past trips (newest first, last 100)",
+    )
+    def get(self, request):
+        trips = services.trip_history_for(_driver_profile(request), rater=request.user)
+        return Response(DriverTripHistorySerializer(trips, many=True).data)
 
 
 class DriverAcceptRideView(APIView):
@@ -351,6 +374,49 @@ class RideRatingView(APIView):
             behaviour=data.get("behaviour"),
             safety=data.get("safety"),
             driving_quality=data.get("driving_quality"),
+        )
+        return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
+
+
+class DriverRideRatingView(APIView):
+    """The driver's rating of the student they carried.
+
+    The mirror of `RideRatingView`: the ride is the caller's (they drove it)
+    or it is a 404, `GET` returns only the caller's own rating, and the rules
+    live in `engagement.ratings`. `IsDriver`, not `IsVerifiedDriver`: a driver
+    whose verification lapses after the ride may still say how it went.
+    """
+
+    permission_classes = [IsDriver]
+
+    @extend_schema(
+        responses={200: RatingSerializer},
+        summary="My rating of the student on this ride, if I have left one",
+    )
+    def get(self, request, public_id):
+        driver = _driver_profile(request)
+        ride = ratings.driven_ride(driver=driver, public_id=public_id)
+        rating = ratings.rating_by(ride=ride, rater=request.user)
+        return Response({"rating": RatingSerializer(rating).data if rating else None})
+
+    @extend_schema(
+        request=StudentRatingSubmitSerializer,
+        responses={201: RatingSerializer},
+        summary="Rate the student carried on this ride",
+    )
+    def post(self, request, public_id):
+        driver = _driver_profile(request)
+        payload = StudentRatingSubmitSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        rating = ratings.submit_student_rating(
+            driver=driver,
+            rater=request.user,
+            public_id=public_id,
+            score=data["score"],
+            comment=data.get("comment", ""),
+            punctuality=data.get("punctuality"),
+            behaviour=data.get("behaviour"),
         )
         return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
 

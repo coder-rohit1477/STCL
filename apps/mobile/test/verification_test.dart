@@ -70,6 +70,7 @@ void main() {
     });
 
     testWidgets('a verified driver sees no verification card', (tester) async {
+      useTallSurface(tester);
       final fake = FakeHttpClient()
         ..stubDriver(online: true, verified: true)
         ..stubDriverProfile(verificationState: 'VERIFIED', isOnline: true);

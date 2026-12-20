@@ -64,3 +64,10 @@ export function minutes(value: number | null | undefined): string {
 export function dash(value: string | null | undefined): string {
   return value === null || value === undefined || value === "" ? "—" : value;
 }
+
+/** An average rating with how many it rests on: "4.50 (2)", or a dash for none.
+ *  The count matters: one 1-star rating is not a pattern. */
+export function ratingWithCount(average: string | null | undefined, count: number): string {
+  if (!average || count === 0) return "—";
+  return `${average} (${count})`;
+}

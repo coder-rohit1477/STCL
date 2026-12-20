@@ -45,6 +45,10 @@ from rides.models import Ride
 #: the columns Phase C migrated — note the British spelling of `behaviour`.
 CATEGORY_FIELDS = ("punctuality", "behaviour", "safety", "driving_quality")
 
+#: What a driver may rate a student on. Safety and driving quality are the
+#: driver's own job, not the passenger's, so a driver's rating cannot carry them.
+STUDENT_CATEGORY_FIELDS = ("punctuality", "behaviour")
+
 #: Where each category's average is stored on the driver's profile.
 CATEGORY_AVERAGE_FIELDS = {
     "punctuality": "punctuality_avg",
@@ -100,13 +104,33 @@ def rateable_ride(*, student: StudentProfile, public_id) -> Ride:
     return ride
 
 
-def _assert_rateable(ride: Ride) -> None:
-    """Refuse a ride that cannot carry a rating yet, or at all."""
+def driven_ride(*, driver: DriverProfile, public_id) -> Ride:
+    """A ride this driver drove, if it exists at all.
+
+    Someone else's ride is a 404 for the same reason `rateable_ride` gives:
+    the response code must not reveal that the ride exists.
+    """
+    ride = (
+        Ride.objects.select_related("student", "student__user", "driver")
+        .filter(public_id=public_id)
+        .first()
+    )
+    if ride is None or ride.driver_id != driver.pk:
+        raise NotFound("No such ride.")
+    return ride
+
+
+def _assert_completed(ride: Ride) -> None:
     if ride.state != domain.RIDE_COMPLETED:
         raise RatingUnavailable(
             f"This ride is {ride.state.lower().replace('_', ' ')}. "
             f"A ride can only be rated once it has been completed."
         )
+
+
+def _assert_rateable(ride: Ride) -> None:
+    """Refuse a ride that cannot carry a rating yet, or at all."""
+    _assert_completed(ride)
     if ride.driver_id is None:
         raise RatingUnavailable("This ride has no driver to rate.")
 
@@ -185,6 +209,55 @@ def submit_rating(
 
     recompute_driver_performance(ride.driver)
     return rating
+
+
+@transaction.atomic
+def submit_student_rating(
+    *,
+    driver: DriverProfile,
+    rater,
+    public_id,
+    score: int,
+    comment: str = "",
+    punctuality: int | None = None,
+    behaviour: int | None = None,
+) -> Rating:
+    """Record a driver's rating of the student they carried: the SRS's
+    "vice-versa".
+
+    The same guarantees as `submit_rating`: the ride row is locked, the subject
+    is resolved from the ride and never taken from the client, and
+    `unique(ride, rated_by)` turns a race into the same 409 as a repeat. The
+    student never reads it: `rating_by` filters by rater, so the student's own
+    `GET` returns only what *they* wrote. Only the transport office sees how a
+    student is rated, as an aggregate.
+    """
+    ride = (
+        Ride.objects.select_for_update(of=("self",))
+        .select_related("student", "student__user")
+        .filter(public_id=public_id)
+        .first()
+    )
+    if ride is None or ride.driver_id != driver.pk:
+        raise NotFound("No such ride.")
+
+    _assert_completed(ride)
+
+    if rating_by(ride=ride, rater=rater) is not None:
+        raise RatingUnavailable("You have already rated this ride.")
+
+    try:
+        return Rating.objects.create(
+            ride=ride,
+            rated_by=rater,
+            rated_user=ride.student.user,
+            score=score,
+            comment=comment or "",
+            punctuality=punctuality,
+            behaviour=behaviour,
+        )
+    except IntegrityError as error:
+        raise RatingUnavailable("You have already rated this ride.") from error
 
 
 # ---------------------------------------------------------------- aggregates

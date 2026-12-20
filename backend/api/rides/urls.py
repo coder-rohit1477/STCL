@@ -16,8 +16,10 @@ from rides.views import (
     DriverLocationView,
     DriverMarkArrivedView,
     DriverMarkArrivingView,
+    DriverRideRatingView,
     DriverSimulateLocationView,
     DriverStartTripView,
+    DriverTripHistoryView,
     FareQuoteView,
     GuardianActiveRidesView,
     GuardianRideHistoryView,
@@ -50,6 +52,11 @@ urlpatterns = [
         name="driver-active-rides",
     ),
     path(
+        "driver/rides/history/",
+        DriverTripHistoryView.as_view(),
+        name="driver-trip-history",
+    ),
+    path(
         "driver/requests/<uuid:public_id>/accept/",
         DriverAcceptRideView.as_view(),
         name="driver-accept-ride",
@@ -74,6 +81,11 @@ urlpatterns = [
         "driver/rides/<uuid:public_id>/complete/",
         DriverCompleteTripView.as_view(),
         name="driver-complete-trip",
+    ),
+    path(
+        "driver/rides/<uuid:public_id>/rating/",
+        DriverRideRatingView.as_view(),
+        name="driver-ride-rating",
     ),
     # --- Driver: location reporting --------------------------------------
     path(

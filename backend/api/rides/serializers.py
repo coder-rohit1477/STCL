@@ -149,6 +149,22 @@ class RideSerializer(serializers.ModelSerializer):
         return ride.cancelled_by.role if ride.cancelled_by_id else None
 
 
+class StudentRideHistorySerializer(RideSerializer):
+    """A row of the student's history: the ride, plus their own score for it.
+
+    `my_rating_score` comes from a subquery annotation on the list query, so
+    the history knows which rides still want a rating without one request per
+    ride. Null means not rated (or not rateable). It is the caller's own score
+    only, never the driver's opinion of them.
+    """
+
+    my_rating_score = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta(RideSerializer.Meta):
+        fields = (*RideSerializer.Meta.fields, "my_rating_score")
+        read_only_fields = fields
+
+
 class RideRequestSerializer(serializers.ModelSerializer):
     """A driver's view of an open request, or of a ride assigned to them.
 
@@ -204,6 +220,17 @@ class RideRequestSerializer(serializers.ModelSerializer):
 
     def get_ride_type_label(self, ride: Ride) -> str:
         return dict(domain.RIDE_TYPE_CHOICES).get(ride.ride_type, ride.ride_type)
+
+
+class DriverTripHistorySerializer(RideRequestSerializer):
+    """A row of the driver's trip history: the ride, plus the score this
+    driver gave the student. Null means not rated (or not rateable)."""
+
+    my_rating_score = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta(RideRequestSerializer.Meta):
+        fields = (*RideRequestSerializer.Meta.fields, "my_rating_score")
+        read_only_fields = fields
 
 
 class RideCreateSerializer(_LocationMixin):

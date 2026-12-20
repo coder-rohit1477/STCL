@@ -142,14 +142,24 @@ class DriverRidesController extends LoadingController {
   DriverAvailability? _availability;
   List<Ride> _requests = const [];
   List<Ride> _activeRides = const [];
+  List<Ride>? _tripHistory;
 
   DriverAvailability? get availability => _availability;
   List<Ride> get requests => _requests;
   List<Ride> get activeRides => _activeRides;
 
+  /// Past trips, once loaded; null until the history screen first asks.
+  List<Ride>? get tripHistory => _tripHistory;
+
   bool get isOnline => _availability?.isOnline ?? false;
   bool get isVerified => _availability?.isVerified ?? false;
   bool get canAcceptRides => _availability?.canAcceptRides ?? false;
+
+  /// Load the driver's finished trips. Fetched on demand, not with
+  /// [refresh]: the home screen polls, and history does not need to.
+  Future<bool> loadTripHistory() => guard(() async {
+        _tripHistory = await _repository.myTripHistory();
+      });
 
   Future<bool> refresh() => guard(() async {
         _availability = await _repository.availability();

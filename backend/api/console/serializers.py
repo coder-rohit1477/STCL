@@ -81,6 +81,10 @@ class AdminStudentSerializer(serializers.ModelSerializer):
     verification_state_label = serializers.SerializerMethodField()
     ride_count = serializers.IntegerField(read_only=True)
     guardian_count = serializers.IntegerField(read_only=True)
+    average_rating = serializers.DecimalField(
+        max_digits=3, decimal_places=2, read_only=True, allow_null=True
+    )
+    ratings_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = StudentProfile
@@ -98,6 +102,8 @@ class AdminStudentSerializer(serializers.ModelSerializer):
             "is_active",
             "ride_count",
             "guardian_count",
+            "average_rating",
+            "ratings_count",
             "created_at",
         )
         read_only_fields = fields

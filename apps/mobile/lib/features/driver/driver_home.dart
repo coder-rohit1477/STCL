@@ -13,6 +13,7 @@ import '../verification/verification_controller.dart';
 import 'commute/driver_commute_screen.dart';
 import 'commute/driver_ratings_screen.dart';
 import 'driver_active_ride_screen.dart';
+import 'driver_trip_history_screen.dart';
 import 'ride_request_details_screen.dart';
 import 'ride_requests_screen.dart';
 
@@ -118,6 +119,15 @@ class _DriverHomeState extends State<DriverHome> {
                   subtitle: const Text('How students rate your rides'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _open(const DriverRatingsScreen()),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('open-trip-history-tile'),
+                  leading: const Icon(Icons.history),
+                  title: const Text('Trip history'),
+                  subtitle: const Text('Past trips, and passengers to rate'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _open(const DriverTripHistoryScreen()),
                 ),
               ],
             ),

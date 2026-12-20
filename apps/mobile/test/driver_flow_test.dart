@@ -41,6 +41,7 @@ void main() {
     });
 
     testWidgets('an unverified driver cannot toggle online', (tester) async {
+      useTallSurface(tester);
       final fake = FakeHttpClient()..stubDriver(online: false, verified: false);
 
       await pumpScreen(tester, const _DriverScaffold(), fake: fake);

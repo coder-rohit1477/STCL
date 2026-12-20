@@ -17,14 +17,15 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Avg, Count, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.models import DriverProfile, StudentProfile
 from commute.models import FeePayment
 from core import domain
 from engagement import complaints as complaint_service
-from engagement.models import Complaint
+from engagement.models import Complaint, Rating
 from payments.models import Payment, Subscription
 from rides.models import Ride
 from safety.models import SOSEvent
@@ -155,9 +156,15 @@ def sos_counts() -> dict:
 
 def students(*, verification_state: str | None = None, search: str = ""):
     """The student register, newest first."""
+    # How drivers rate the student, computed from the rows (as the driver
+    # figures are), in subqueries so the ride and guardian counts above are
+    # not multiplied by a third join.
+    received = Rating.objects.filter(rated_user=OuterRef("user")).order_by().values("rated_user")
     rows = StudentProfile.objects.select_related("user").annotate(
         ride_count=Count("rides", distinct=True),
         guardian_count=Count("guardians", distinct=True),
+        average_rating=Subquery(received.annotate(a=Avg("score")).values("a")[:1]),
+        ratings_count=Coalesce(Subquery(received.annotate(n=Count("pk")).values("n")[:1]), 0),
     )
     if verification_state:
         rows = rows.filter(verification_state=verification_state)

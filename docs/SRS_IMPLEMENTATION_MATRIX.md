@@ -16,7 +16,7 @@ never reworded to match what was built.
 | **NOT IMPLEMENTED** | not built |
 
 Summary across the 48 functional rows below (each row's leading status):
-**24 IMPLEMENTED · 13 PARTIAL · 5 SIMULATED · 6 NOT IMPLEMENTED**.
+**25 IMPLEMENTED · 12 PARTIAL · 5 SIMULATED · 6 NOT IMPLEMENTED**.
 
 ---
 
@@ -104,9 +104,9 @@ Summary across the 48 functional rows below (each row's leading status):
 
 | SRS requirement | Backend | Entity | API | UI | Demo | Status |
 |---|---|---|---|---|---|---|
-| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | `engagement.ratings` | `Rating` (score 1–5 plus four aspects, unique per rater per ride, cannot rate self) | `POST /rides/<id>/rating/`; `GET /driver/performance/` | Driver **My ratings** (Flutter) | `test_ratings` (41), `test_driver_portal_api`, `driver_commute_test`, browser e2e | **PARTIAL** — students rate a driver after a completed ride through the API, and every figure on the driver is recomputed from the rows. A driver sees their average, each aspect, the spread and anonymous comments in the app. **No screen lets a student submit a rating yet**, and drivers cannot rate students ("vice-versa"). |
+| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | `engagement.ratings` | `Rating` (score 1–5 plus four aspects, unique per rater per ride, cannot rate self) | `POST /rides/<id>/rating/`; `POST /driver/rides/<id>/rating/`; `GET /driver/rides/history/`; `GET /driver/performance/`; `my_rating_score` on `GET /rides/` | Student **Rate your driver** from a completed ride, with a **Rate** hint in history; driver **Rate your passenger** on finishing a trip or later from **Trip history**, and **My ratings** (Flutter); admin **Students** "Rated by drivers" | `test_ratings` (41), `test_student_ratings` (23), `test_driver_portal_api`, `ratings_test`, `driver_commute_test`, browser e2e (both directions) | **IMPLEMENTED** — both ways, once per rater per ride, on completed rides only, with the subject always resolved from the ride. A student rates the driver (four optional aspects, stored as null when skipped) and the driver's standing is recomputed from the rows; the driver sees it without the student's name. A driver rates the student on punctuality and behaviour only (safety and driving are not a passenger's to answer for); the student never reads it, and the transport office sees each student's average. A driver who skips rating when the trip ends can rate later from **Trip history**, which marks each finished trip **Rate** or with the score given. |
 | Complaints — "submit feedback or complaints regarding any issues faced" | `engagement.complaints` | `Complaint` | `POST /complaints/` | Student **Report a problem** | browser §10 | **IMPLEMENTED** |
-| Admin review — "administrators can monitor these reviews and take appropriate actions" | `engagement.complaints.set_state` | `Complaint` | `POST /admin/complaints/<id>/state/` | admin **Complaints** | `verify_phase5` §8 | **IMPLEMENTED** for complaints; **not** for ratings, which do not exist |
+| Admin review — "administrators can monitor these reviews and take appropriate actions" | `engagement.complaints.set_state` | `Complaint` | `POST /admin/complaints/<id>/state/` | admin **Complaints** | `verify_phase5` §8 | **IMPLEMENTED** for complaints. Ratings are visible to admins as averages (driver standing, the student "Rated by drivers" column), but there is no moderation action on an individual rating. |
 
 ## Ride Management Module — §3.1.2
 
@@ -171,9 +171,6 @@ The NOT IMPLEMENTED functional requirements, in the order they would matter:
 3. **Push notifications** (§3.1.2 Notification) — every record is written and marked undelivered.
 4. **Geofencing enforcement** (§3.1.2 Tracking) — entity seeded, never checked against a booking.
 5. **Reminders** (§3.1.2 Notification) — no scheduler exists to send them.
-
-The **rating system** is PARTIAL: the API and the driver's view are built, but
-no screen lets a student submit a rating.
 
 Plus **route optimization** (§3.1.2 Location and Navigation), which needs the
 Directions API the project has no key for.

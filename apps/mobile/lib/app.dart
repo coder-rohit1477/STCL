@@ -17,6 +17,8 @@ import 'features/notifications/notifications_repository.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/payments/payments_controller.dart';
 import 'features/payments/payments_repository.dart';
+import 'features/ratings/ratings_controller.dart';
+import 'features/ratings/ratings_repository.dart';
 import 'features/rides/ride_controllers.dart';
 import 'features/rides/rides_repository.dart';
 import 'features/safety/safety_repository.dart';
@@ -42,6 +44,7 @@ class StclApp extends StatelessWidget {
     final verification = VerificationRepository(client);
     final complaints = ComplaintsRepository(client);
     final commute = CommuteRepository(client);
+    final ratings = RatingsRepository(client);
 
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
@@ -88,6 +91,9 @@ class StclApp extends StatelessWidget {
             ),
             ChangeNotifierProvider(
               create: (_) => DriverPerformanceController(commute),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => RatingsController(ratings),
             ),
           ],
           child: MaterialApp(
