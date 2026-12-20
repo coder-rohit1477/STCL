@@ -14,6 +14,7 @@ import '../payments/subscription_screen.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import 'book_ride_screen.dart';
+import 'past_ride_screen.dart';
 import 'ride_details_screen.dart';
 import 'ride_history_screen.dart';
 
@@ -207,9 +208,11 @@ class _StudentHomeState extends State<StudentHome> {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: RideHistoryCard(
                   ride: ride,
-                  onTap: ride.isTerminal
-                      ? null
-                      : () => _open(RideDetailsScreen(rideId: ride.id)),
+                  onTap: !ride.isTerminal
+                      ? () => _open(RideDetailsScreen(rideId: ride.id))
+                      : opensPastRide(ride)
+                          ? () => _open(PastRideScreen(ride: ride))
+                          : null,
                 ),
               ),
         ],

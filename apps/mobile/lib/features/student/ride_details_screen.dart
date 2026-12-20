@@ -7,6 +7,7 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../complaints/complaints_screen.dart';
+import '../ratings/rate_driver_card.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
 import '../maps/ride_map_view.dart';
@@ -258,6 +259,10 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
         const SizedBox(height: 12),
         _PayCard(ride: ride),
       ],
+      if (ride.isCompleted && ride.driver != null) ...[
+        const SizedBox(height: 12),
+        RateDriverCard(ride: ride),
+      ],
       // Reporting a problem is offered once the ride is over: it is a complaint
       // about what happened, and filing one never changes the ride's state.
       if (ride.isTerminal) ...[
@@ -297,7 +302,7 @@ class _ReportProblemTile extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => ComplaintsScreen(
               rideId: ride.id,
-              rideSummary: '${ride.pickupAddress} → ${ride.dropoffAddress}',
+              rideSummary: '${ride.pickupAddress} to ${ride.dropoffAddress}',
             ),
           ),
         ),

@@ -7,6 +7,7 @@ import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../rides/models/ride.dart';
 import '../rides/ride_controllers.dart';
+import 'past_ride_screen.dart';
 
 /// Every ride this student has booked, newest first.
 class RideHistoryScreen extends StatelessWidget {
@@ -35,13 +36,28 @@ class RideHistoryScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 itemCount: controller.history.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (context, index) =>
-                    RideHistoryCard(ride: controller.history[index]),
+                itemBuilder: (context, index) {
+                  final ride = controller.history[index];
+                  return RideHistoryCard(
+                    ride: ride,
+                    onTap: opensPastRide(ride)
+                        ? () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => PastRideScreen(ride: ride),
+                              ),
+                            )
+                        : null,
+                  );
+                },
               ),
       ),
     );
   }
 }
+
+/// A completed ride with a driver opens [PastRideScreen], where it can be
+/// rated. A cancelled ride has nothing more to show, so it does not open.
+bool opensPastRide(Ride ride) => ride.isCompleted && ride.driver != null;
 
 /// One row of ride history.
 class RideHistoryCard extends StatelessWidget {

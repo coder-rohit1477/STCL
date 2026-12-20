@@ -12,6 +12,8 @@ import 'package:stcl_mobile/features/notifications/notifications_controller.dart
 import 'package:stcl_mobile/features/notifications/notifications_repository.dart';
 import 'package:stcl_mobile/features/payments/payments_controller.dart';
 import 'package:stcl_mobile/features/payments/payments_repository.dart';
+import 'package:stcl_mobile/features/ratings/ratings_controller.dart';
+import 'package:stcl_mobile/features/ratings/ratings_repository.dart';
 import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
 import 'package:stcl_mobile/features/safety/safety_repository.dart';
@@ -37,6 +39,7 @@ typedef Controllers = ({
   ComplaintsController complaints,
   DriverCommuteController commute,
   DriverPerformanceController performance,
+  RatingsController ratings,
 });
 
 /// Pump a single screen with the ride controllers wired to [fake].
@@ -71,6 +74,7 @@ Future<Controllers> pumpScreen(
   final commuteRepository = CommuteRepository(client);
   final commuteController = DriverCommuteController(commuteRepository);
   final performanceController = DriverPerformanceController(commuteRepository);
+  final ratingsController = RatingsController(RatingsRepository(client));
 
   // The tracking controller owns a periodic timer, and the test framework fails
   // a test that leaves one pending. Disposing it here cancels the timer no
@@ -95,6 +99,7 @@ Future<Controllers> pumpScreen(
         ChangeNotifierProvider.value(value: complaintsController),
         ChangeNotifierProvider.value(value: commuteController),
         ChangeNotifierProvider.value(value: performanceController),
+        ChangeNotifierProvider.value(value: ratingsController),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -116,6 +121,7 @@ Future<Controllers> pumpScreen(
     complaints: complaintsController,
     commute: commuteController,
     performance: performanceController,
+    ratings: ratingsController,
   );
 }
 
