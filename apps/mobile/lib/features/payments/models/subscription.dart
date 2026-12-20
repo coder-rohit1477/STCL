@@ -75,7 +75,7 @@ class Subscription {
   bool get isPending => state == SubscriptionState.pending;
   bool get isCancellable =>
       state == SubscriptionState.pending || state == SubscriptionState.active;
-  String get route => '$pickupAddress → $dropoffAddress';
+  String get route => '$pickupAddress to $dropoffAddress';
 }
 
 /// A monthly price preview. Fixed pricing: no demand or time component.
