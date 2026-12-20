@@ -461,7 +461,15 @@ the card on the ride screen as it finishes) and rates the driver: a required
 overall score, four optional aspects that stay *unrated* when skipped, and an
 optional comment. A rated ride shows the rating and offers no second one; a
 double tap sends once. The driver sees it on **My ratings**, without the
-student's name.
+student's name. The history marks each completed ride **Rate** or with the
+score given, from a `my_rating_score` the list already carries (one query,
+however long the history).
+
+Rating goes both ways. When a driver finishes a trip, the screen offers
+**Rate your passenger**: an overall score, optional *on time* and *behaviour*,
+and a comment (`POST /driver/rides/<id>/rating/`). The student never reads it;
+each `GET` returns only the caller's own rating. The admin **Students** page
+shows how drivers rate each student, as an average with its count.
 
 ## The student portal
 
@@ -563,9 +571,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1354 |
-| Admin + student portal | `make test-admin` | 152 |
-| Mobile widget tests | `make test-mobile` | 225 |
+| Backend | `make test-backend` | 1372 |
+| Admin + student portal | `make test-admin` | 154 |
+| Mobile widget tests | `make test-mobile` | 232 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 
