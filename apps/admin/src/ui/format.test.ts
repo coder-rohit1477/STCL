@@ -5,7 +5,15 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { dash, kilometres, minutes, relative, rupees, rupeesShort } from "./format";
+import {
+  dash,
+  kilometres,
+  minutes,
+  ratingWithCount,
+  relative,
+  rupees,
+  rupeesShort,
+} from "./format";
 
 describe("rupees", () => {
   it("formats a decimal string exactly", () => {
@@ -92,5 +100,15 @@ describe("dash", () => {
     expect(dash(null)).toBe("—");
     expect(dash("")).toBe("—");
     expect(dash("RJ14-CA-2026")).toBe("RJ14-CA-2026");
+  });
+});
+
+describe("ratingWithCount", () => {
+  it("shows the average and how many ratings it rests on", () => {
+    expect(ratingWithCount("4.50", 2)).toBe("4.50 (2)");
+  });
+
+  it("is a dash before the first rating", () => {
+    expect(ratingWithCount(null, 0)).toBe("—");
   });
 });

@@ -151,6 +151,9 @@ export interface Student {
   is_active: boolean;
   ride_count: number;
   guardian_count: number;
+  /** How drivers rate this student, averaged; null until the first rating. */
+  average_rating: string | null;
+  ratings_count: number;
   created_at: string;
 }
 
