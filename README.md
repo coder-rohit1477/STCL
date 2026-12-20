@@ -467,8 +467,10 @@ however long the history).
 
 Rating goes both ways. When a driver finishes a trip, the screen offers
 **Rate your passenger**: an overall score, optional *on time* and *behaviour*,
-and a comment (`POST /driver/rides/<id>/rating/`). The student never reads it;
-each `GET` returns only the caller's own rating. The admin **Students** page
+and a comment (`POST /driver/rides/<id>/rating/`). A driver who skips it rates
+later from **Trip history** (`GET /driver/rides/history/`, the last 100
+finished trips with the driver's own score, in one query). The student never
+reads it; each `GET` returns only the caller's own rating. The admin **Students** page
 shows how drivers rate each student, as an average with its count.
 
 ## The student portal
@@ -571,9 +573,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1372 |
+| Backend | `make test-backend` | 1377 |
 | Admin + student portal | `make test-admin` | 154 |
-| Mobile widget tests | `make test-mobile` | 232 |
+| Mobile widget tests | `make test-mobile` | 238 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 
