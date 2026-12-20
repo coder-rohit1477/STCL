@@ -456,6 +456,13 @@ always scores 93.
 
 A rating never moves a ride.
 
+In the app, a student opens a **completed ride** from their history (or sees
+the card on the ride screen as it finishes) and rates the driver: a required
+overall score, four optional aspects that stay *unrated* when skipped, and an
+optional comment. A rated ride shows the rating and offers no second one; a
+double tap sends once. The driver sees it on **My ratings**, without the
+student's name.
+
 ## The student portal
 
 The same web app carries a student-facing portal alongside the admin screens,
@@ -558,7 +565,7 @@ make gen-check   # fail if the generated domain constants are stale
 |---|---|---|
 | Backend | `make test-backend` | 1354 |
 | Admin + student portal | `make test-admin` | 152 |
-| Mobile widget tests | `make test-mobile` | 212 |
+| Mobile widget tests | `make test-mobile` | 225 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 

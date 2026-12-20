@@ -104,7 +104,7 @@ Summary across the 48 functional rows below (each row's leading status):
 
 | SRS requirement | Backend | Entity | API | UI | Demo | Status |
 |---|---|---|---|---|---|---|
-| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | `engagement.ratings` | `Rating` (score 1–5 plus four aspects, unique per rater per ride, cannot rate self) | `POST /rides/<id>/rating/`; `GET /driver/performance/` | Driver **My ratings** (Flutter) | `test_ratings` (41), `test_driver_portal_api`, `driver_commute_test`, browser e2e | **PARTIAL** — students rate a driver after a completed ride through the API, and every figure on the driver is recomputed from the rows. A driver sees their average, each aspect, the spread and anonymous comments in the app. **No screen lets a student submit a rating yet**, and drivers cannot rate students ("vice-versa"). |
+| **Rating System** — "students can rate drivers based on their experience", "vice-versa" (§1.2) | `engagement.ratings` | `Rating` (score 1–5 plus four aspects, unique per rater per ride, cannot rate self) | `POST /rides/<id>/rating/`; `GET /driver/performance/` | Student **Rate your driver** from a completed ride; driver **My ratings** (Flutter) | `test_ratings` (41), `test_driver_portal_api`, `ratings_test`, `driver_commute_test`, browser e2e (student rates → driver sees it) | **PARTIAL** — students rate the driver of a completed ride in the app (overall score, optional aspects stored as null when skipped, optional comment), once per ride, and every figure on the driver is recomputed from the rows. The driver sees the result in the app, without the student's name. **Drivers cannot rate students** ("vice-versa"). |
 | Complaints — "submit feedback or complaints regarding any issues faced" | `engagement.complaints` | `Complaint` | `POST /complaints/` | Student **Report a problem** | browser §10 | **IMPLEMENTED** |
 | Admin review — "administrators can monitor these reviews and take appropriate actions" | `engagement.complaints.set_state` | `Complaint` | `POST /admin/complaints/<id>/state/` | admin **Complaints** | `verify_phase5` §8 | **IMPLEMENTED** for complaints; **not** for ratings, which do not exist |
 
@@ -172,8 +172,8 @@ The NOT IMPLEMENTED functional requirements, in the order they would matter:
 4. **Geofencing enforcement** (§3.1.2 Tracking) — entity seeded, never checked against a booking.
 5. **Reminders** (§3.1.2 Notification) — no scheduler exists to send them.
 
-The **rating system** is PARTIAL: the API and the driver's view are built, but
-no screen lets a student submit a rating.
+The **rating system** is PARTIAL: students rate drivers end to end, but drivers
+cannot rate students.
 
 Plus **route optimization** (§3.1.2 Location and Navigation), which needs the
 Directions API the project has no key for.
