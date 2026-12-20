@@ -48,6 +48,28 @@ class RatingSubmitSerializer(serializers.Serializer):
     comment = serializers.CharField(required=False, allow_blank=True, max_length=2000, default="")
 
 
+class StudentRatingSubmitSerializer(serializers.Serializer):
+    """A driver's rating of the student they carried.
+
+    Only the aspects a passenger is answerable for. `safety` and
+    `driving_quality` are not fields here, and DRF drops unknown keys, so a
+    client that sends them cannot store them on a student.
+    """
+
+    score = serializers.IntegerField(min_value=1, max_value=5)
+    punctuality = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        required=False,
+        allow_null=True,
+        help_text="Optional, 1-5: ready at the pickup on time. " + CATEGORY_HELP,
+    )
+    behaviour = serializers.IntegerField(
+        min_value=1, max_value=5, required=False, allow_null=True, help_text=CATEGORY_HELP
+    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=2000, default="")
+
+
 class RatingSerializer(serializers.Serializer):
     """A rating as the student who wrote it reads it back."""
 
