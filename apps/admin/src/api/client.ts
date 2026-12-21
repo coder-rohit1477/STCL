@@ -134,6 +134,29 @@ export function clearSession(): void {
   write(USER_KEY, null);
 }
 
+/** Sign out: forget the session here and revoke it on the server.
+ *
+ * The local session goes first and unconditionally, so signing out never
+ * waits on the network. The revocation is best effort: offline, the refresh
+ * token simply expires on its own. `keepalive` lets it finish even if the
+ * page is closed right after.
+ */
+export function endSession(): void {
+  const refresh = read(REFRESH_TOKEN_KEY);
+  clearSession();
+  if (!refresh) return;
+  try {
+    fetch(`${config.apiBaseUrl}/auth/logout/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // fetch itself unavailable: nothing more to do.
+  }
+}
+
 // --- Requests ---------------------------------------------------------------
 
 /** Called when a request fails 401 and no refresh could save it. */
@@ -156,8 +179,24 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
-/** Swap the stored refresh token for a fresh access token. True if it worked. */
-async function refreshAccessToken(): Promise<boolean> {
+/** The refresh in flight, shared by every request that hit a 401 meanwhile. */
+let refreshing: Promise<boolean> | null = null;
+
+/** Swap the stored refresh token for a new pair. True if it worked.
+ *
+ * Refresh tokens are single use: the backend retires each one it accepts and
+ * treats a retired token coming back as theft. So a screen that fires five
+ * requests which all 401 together must refresh **once**, and every request
+ * waits for that one answer.
+ */
+function refreshAccessToken(): Promise<boolean> {
+  refreshing ??= doRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function doRefresh(): Promise<boolean> {
   const refresh = read(REFRESH_TOKEN_KEY);
   if (!refresh) return false;
 
@@ -171,11 +210,22 @@ async function refreshAccessToken(): Promise<boolean> {
   } catch {
     return false;
   }
-  if (!response.ok) return false;
 
-  const body = (await response.json()) as { access?: string };
+  if (!response.ok) {
+    // Another tab of this panel shares the storage and may have rotated the
+    // token while this request was in flight; if so its new pair is already
+    // stored and this tab can simply use it.
+    const now = read(REFRESH_TOKEN_KEY);
+    return now !== null && now !== refresh;
+  }
+
+  const body = (await response.json()) as { access?: string; refresh?: string };
   if (!body.access) return false;
+  // Signed out while the refresh was in flight: do not resurrect the session.
+  if (read(REFRESH_TOKEN_KEY) !== refresh) return read(REFRESH_TOKEN_KEY) !== null;
   write(ACCESS_TOKEN_KEY, body.access);
+  // The backend rotates: the token just sent is now retired.
+  if (body.refresh) write(REFRESH_TOKEN_KEY, body.refresh);
   return true;
 }
 

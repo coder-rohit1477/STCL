@@ -10,6 +10,7 @@ import {
   apiGet,
   apiPost,
   clearSession,
+  endSession,
   getAccessToken,
   getStoredUser,
   NetworkError,
@@ -256,5 +257,128 @@ describe("refresh on 401", () => {
     await expect(apiGet("/admin/dashboard/")).rejects.toBeInstanceOf(ApiError);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(getAccessToken()).toBe("access-1");
+  });
+});
+
+describe("rotating refresh tokens", () => {
+  const REFRESH_KEY = "stcl.admin.refreshToken";
+
+  it("keeps the rotated refresh token, since the old one is now retired", async () => {
+    storeSession({ access: "stale", refresh: "refresh-1", user: ADMIN });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(200, { access: "fresh", refresh: "refresh-2" }))
+        .mockResolvedValueOnce(jsonResponse(200, {})),
+    );
+
+    await apiGet("/admin/dashboard/");
+    expect(localStorage.getItem(REFRESH_KEY)).toBe("refresh-2");
+  });
+
+  it("refreshes once when several requests expire together", async () => {
+    storeSession({ access: "stale", refresh: "refresh-1", user: ADMIN });
+    let refreshes = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/auth/token/refresh/")) {
+          refreshes += 1;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return jsonResponse(200, { access: "fresh", refresh: "refresh-2" });
+        }
+        const auth = (init.headers as Headers).get("Authorization");
+        return auth === "Bearer fresh" ? jsonResponse(200, { ok: true }) : jsonResponse(401, {});
+      }),
+    );
+
+    const results = await Promise.all([
+      apiGet("/admin/dashboard/"),
+      apiGet("/admin/rides/"),
+      apiGet("/admin/drivers/"),
+      apiGet("/admin/sos/"),
+    ]);
+
+    expect(refreshes).toBe(1);
+    expect(results).toHaveLength(4);
+    expect(localStorage.getItem(REFRESH_KEY)).toBe("refresh-2");
+  });
+
+  it("uses the pair another tab stored when its own refresh is refused", async () => {
+    storeSession({ access: "stale", refresh: "refresh-1", user: ADMIN });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/auth/token/refresh/")) {
+          // Meanwhile, the other tab rotated and stored its new pair.
+          localStorage.setItem("stcl.admin.accessToken", "from-other-tab");
+          localStorage.setItem(REFRESH_KEY, "refresh-2");
+          return jsonResponse(401, { code: "token_reused" });
+        }
+        const auth = (init.headers as Headers).get("Authorization");
+        return auth === "Bearer from-other-tab"
+          ? jsonResponse(200, { ok: true })
+          : jsonResponse(401, {});
+      }),
+    );
+    const expired = vi.fn();
+    setSessionExpiredHandler(expired);
+
+    await expect(apiGet("/admin/dashboard/")).resolves.toEqual({ ok: true });
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it("does not bring a session back if the admin signed out mid-refresh", async () => {
+    storeSession({ access: "stale", refresh: "refresh-1", user: ADMIN });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/auth/token/refresh/")) {
+          clearSession(); // the sign-out button, pressed meanwhile
+          return jsonResponse(200, { access: "fresh", refresh: "refresh-2" });
+        }
+        // The fresh token would work: only the client can refuse to use it.
+        const auth = (init.headers as Headers).get("Authorization");
+        return auth === "Bearer fresh" ? jsonResponse(200, { ok: true }) : jsonResponse(401, {});
+      }),
+    );
+
+    await expect(apiGet("/admin/dashboard/")).rejects.toBeInstanceOf(ApiError);
+    expect(getAccessToken()).toBeNull();
+    expect(localStorage.getItem(REFRESH_KEY)).toBeNull();
+  });
+});
+
+describe("signing out", () => {
+  it("forgets the session at once and revokes the refresh token", () => {
+    storeSession({ access: "access-1", refresh: "refresh-1", user: ADMIN });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    endSession();
+
+    expect(getAccessToken()).toBeNull();
+    expect(getStoredUser()).toBeNull();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/auth\/logout\/$/);
+    expect(JSON.parse(init.body as string)).toEqual({ refresh: "refresh-1" });
+    expect(init.keepalive).toBe(true);
+  });
+
+  it("signs out even when the server cannot be reached", () => {
+    storeSession({ access: "access-1", refresh: "refresh-1", user: ADMIN });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+
+    expect(() => endSession()).not.toThrow();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("sends nothing when there was no session", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    endSession();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
