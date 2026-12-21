@@ -9,9 +9,9 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
-from accounts import services, verification
+from accounts import services, tokens, verification
 from accounts.serializers import (
     DriverDocumentSubmitSerializer,
     DriverProfileSerializer,
@@ -19,8 +19,11 @@ from accounts.serializers import (
     GuardianLinkSerializer,
     GuardianPermissionsSerializer,
     GuardianStudentSerializer,
+    RefreshRequestSerializer,
     RegistrationSerializer,
+    RevokedSerializer,
     StudentProfileSerializer,
+    TokenPairSerializer,
     UserSerializer,
 )
 from core.permissions import IsDriver, IsGuardian, IsStudent
@@ -47,10 +50,73 @@ class LoginView(TokenObtainPairView):
     throttle_classes = LOGIN_THROTTLES
 
 
-class RefreshView(TokenRefreshView):
-    """`/auth/token/refresh/`: simplejwt's refresh, rate limited per IP."""
+class _TokenEndpoint(APIView):
+    """A view that reads a token from the body, not the header.
 
+    No authentication classes, so an expired access token in the header
+    cannot stop a refresh or a sign-out. DRF then answers a refused token
+    with 403, having no challenge to send; naming the Bearer scheme keeps it
+    a 401, as simplejwt's own views do.
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
     throttle_classes = [TokenRefreshIPThrottle]
+
+    def get_authenticate_header(self, request):
+        return 'Bearer realm="api"'
+
+
+class RefreshView(_TokenEndpoint):
+    """`/auth/token/refresh/`: a new token pair; the old refresh token is retired.
+
+    See accounts/tokens.py for rotation, reuse detection and the grace window.
+    """
+
+    @extend_schema(
+        request=RefreshRequestSerializer,
+        responses={200: TokenPairSerializer},
+        summary="Refresh: swap a refresh token for a new pair",
+    )
+    def post(self, request):
+        serializer = RefreshRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(tokens.rotate(serializer.validated_data["refresh"]))
+
+
+class LogoutView(_TokenEndpoint):
+    """`/auth/logout/`: revoke this session's refresh token.
+
+    Needs only the refresh token, because the access token may already have
+    expired by the time someone signs out. Idempotent: an expired or already
+    revoked token is a success, since either way the session is over.
+    """
+
+    @extend_schema(
+        request=RefreshRequestSerializer,
+        responses={204: None},
+        summary="Sign out: revoke a refresh token",
+    )
+    def post(self, request):
+        serializer = RefreshRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        tokens.revoke(serializer.validated_data["refresh"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class LogoutAllView(APIView):
+    """`/auth/logout/all/`: revoke every refresh token the caller holds.
+
+    For a lost phone. Access tokens already issued stay valid for the rest of
+    their five minutes; nothing can renew them.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: RevokedSerializer}, summary="Sign out everywhere")
+    def post(self, request):
+        revoked = tokens.revoke_all_for(request.user.pk)
+        return Response({"revoked": revoked})
 
 
 class RegisterView(APIView):

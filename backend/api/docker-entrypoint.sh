@@ -8,6 +8,11 @@ set -eu
 
 python manage.py migrate --noinput
 
+# Every sign-in and refresh records a refresh token so it can be revoked.
+# Expired ones can no longer be used or revoked: drop them at each start.
+# Housekeeping only, so a failure here must not stop the API.
+python manage.py flushexpiredtokens || echo "flushexpiredtokens failed; continuing."
+
 # ASGI, so one process serves HTTP and the live-tracking WebSockets.
 #
 # Without REDIS_URL the channel layer is in memory and reaches only sockets in
