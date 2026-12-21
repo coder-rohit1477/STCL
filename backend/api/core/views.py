@@ -44,6 +44,10 @@ class HealthView(APIView):
             "database": "ok" if database_ok else "unreachable",
             "demo_mode": settings.STCL_DEMO_MODE,
             "contract_version": domain.contract()["version"],
+            # How live tracking reaches sockets across processes. Reported, not
+            # probed: if Redis is down, clients fall back to polling, so it does
+            # not make the service unhealthy.
+            "realtime": "redis" if settings.REDIS_URL else "in-memory",
             "integrations": {
                 "maps": _service_mode(settings.GOOGLE_MAPS_API_KEY),
                 "payments": _service_mode(settings.RAZORPAY_KEY_ID),

@@ -26,7 +26,7 @@ from engagement.rating_serializers import (
     RatingSubmitSerializer,
     StudentRatingSubmitSerializer,
 )
-from rides import maps, services, tracking
+from rides import live, services
 from rides.models import Ride
 from rides.serializers import (
     CancelRideSerializer,
@@ -560,62 +560,17 @@ class RideTrackView(APIView):
     live location away without breaking the rest of their access.
 
     This is the single source of truth for "where is my driver" — the answer
-    always comes from persisted pings.
+    always comes from persisted pings. The WebSocket at
+    `/rides/<id>/track/live/` pushes the same snapshot; both use `rides.live`.
     """
 
     permission_classes = [IsStudent | IsDriver | IsGuardian]
 
     @extend_schema(responses={200: RideTrackSerializer}, summary="Track a ride")
     def get(self, request, public_id):
-        ride = get_object_or_404(
-            Ride.objects.select_related("student", "driver"), public_id=public_id
-        )
-        user = request.user
-
-        if user.is_student:
-            student = getattr(user, "student_profile", None)
-            if student is None or ride.student_id != student.pk:
-                raise NotFound("No such ride.")
-        elif user.is_guardian:
-            link = _guardian_link_for_ride(request, ride)
-            if link is None:
-                raise NotFound("No such ride.")
-            if not link.can_view_live_location:
-                raise PermissionDenied("You are not permitted to see this student's live location.")
-        else:
-            driver = getattr(user, "driver_profile", None)
-            if driver is None or ride.driver_id != driver.pk:
-                raise NotFound("No such ride.")
-
-        latest = services.latest_location(ride)
-        trail = services.location_trail(ride)
-        leg = tracking.leg_for_state(ride.state)
-        steps = services.simulated_steps_on_current_leg(ride)
-
-        remaining = None
-        if latest is not None and leg is not None:
-            _, leg_end = tracking.leg_endpoints(ride)
-            remaining = tracking.distance_km((latest.latitude, latest.longitude), leg_end)
-
-        payload = {
-            "ride_id": ride.public_id,
-            "state": ride.state,
-            "state_label": dict(domain.RIDE_STATE_CHOICES).get(ride.state, ride.state),
-            "has_arrived": ride.has_arrived,
-            "is_trackable": ride.is_trackable,
-            "leg": leg,
-            "leg_progress": tracking.leg_progress(ride, steps),
-            "latest": LocationPingSerializer(latest).data if latest else None,
-            "trail": LocationPingSerializer(trail, many=True).data,
-            "distance_remaining_km": remaining,
-            # Phase 4: drawable geometry and an estimate, from the same pings.
-            "eta_minutes": maps.eta_minutes(remaining),
-            "eta_basis": "ESTIMATE_FIXED_SPEED",
-            "route_distance_km": maps.route_distance_km(ride),
-            "map": maps.build_map(ride, latest, trail),
-            "updated_at": ride.updated_at,
-        }
-        return Response(RideTrackSerializer(payload).data)
+        ride = live.load_ride(public_id)
+        live.authorize(request.user, ride)
+        return Response(live.snapshot(ride))
 
 
 # --------------------------------------------- Phase 3: guardian ride access
