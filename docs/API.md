@@ -9,10 +9,35 @@ Base URL `/api/v1`. All ride endpoints require a bearer token
 |---|---|---|---|
 | POST | `/auth/register/` | — | Create a STUDENT, DRIVER or GUARDIAN account |
 | POST | `/auth/token/` | — | Sign in (phone + password) → access/refresh |
-| POST | `/auth/token/refresh/` | — | Refresh an access token |
+| POST | `/auth/token/refresh/` | — | Swap a refresh token for a **new pair** (the old one is retired) |
+| POST | `/auth/logout/` | — | Sign out: revoke a refresh token (`204`) |
+| POST | `/auth/logout/all/` | any | Sign out everywhere: revoke all of the caller's refresh tokens |
 | GET | `/auth/me/` | any | Current user, including `role` |
 
 `ADMIN` cannot self-register; admins are created with `createsuperuser`.
+
+### Refresh tokens are single use
+
+`POST /auth/token/refresh/` with `{"refresh": "…"}` returns
+`{"access": "…", "refresh": "…"}`. **Store the new refresh token**: the one
+sent is retired. Answers:
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 200 | — | new pair |
+| 400 | — | `refresh` missing or blank |
+| 401 | `token_not_valid` | malformed, tampered, expired, or an access token |
+| 401 | `no_active_account` | the account was deactivated |
+| 401 | `token_reused` | a retired token came back after the 30 s grace window: **every** session of that user was revoked |
+
+A retired token presented within `STCL_JWT_REUSE_GRACE_SECONDS` (30) of its
+rotation gets a fresh pair, so two tabs or a dropped reply do not sign anyone
+out. A token revoked by `/auth/logout/` gets no such window.
+
+`POST /auth/logout/` needs only `{"refresh": "…"}`, not an access token, since
+that may have expired. It is idempotent: an expired or already revoked token
+also answers `204`. `POST /auth/logout/all/` answers `{"revoked": N}`. Access
+tokens already issued stay valid until they expire (at most 5 minutes).
 
 ## Student
 

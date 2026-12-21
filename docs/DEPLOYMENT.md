@@ -148,7 +148,7 @@ reported with the request id and the deployed commit. No personal data is sent
 |---|---|---|
 | `/auth/token/`, `/admin/login/` | 30/min per IP **and** 10/min per account | one machine trying many accounts; many machines trying one |
 | `/auth/register/` | 10/hour per IP | bulk account creation |
-| `/auth/token/refresh/` | 60/min per IP | refresh-token abuse |
+| `/auth/token/refresh/`, `/auth/logout/` | 60/min per IP | refresh-token abuse |
 
 Over the limit: `429` with `Retry-After` and *"Too many attempts. Please try
 again in N seconds."* Once limited, even the correct password is refused until
@@ -193,4 +193,5 @@ next step before real money.
 - **Uploaded files do not survive a redeploy.** Driver document scans go to the container's disk. A real deployment needs object storage (S3 or similar) behind access control; document *numbers* are stored in Postgres and are unaffected.
 - **It is a public demo.** `STCL_DEMO_MODE` is on: payments are sandboxed and nothing is pushed to a device. Anyone with the demo password can use the admin panel, so do not put real personal data in it.
 - **One instance.** Migrations run on start; see above before scaling out.
+- **Refresh tokens are recorded so they can be revoked.** Each sign-in and refresh adds a row; the container drops expired ones at every start (`manage.py flushexpiredtokens`). A `refresh token reused` warning in the logs means a copied token was used and that user was signed out everywhere.
 - **Live tracking is best effort.** If Redis is unreachable, writes still succeed (the failure is logged as `realtime broadcast failed`) and the apps carry on by polling. Without `REDIS_URL` the container runs a single worker on purpose, so a push always reaches every open socket.
