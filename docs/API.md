@@ -334,6 +334,9 @@ Body is optional: `{"reason": "Changed plans"}`.
 
 ## Tracking
 
+Two ways to read the same snapshot: poll it over HTTP, or have it pushed over a
+WebSocket (below). Both use one access rule and one serializer.
+
 `GET /rides/<id>/track/` — readable by the ride's student and its assigned
 driver, 404 for anyone else:
 
@@ -467,6 +470,30 @@ Three audiences, each recorded as its own `SOSAlert` so delivery is auditable:
 | Read | own (student) · linked students' (guardian) · all (admin) |
 
 Drivers have no SOS access at all. A caller outside those rules gets **404**.
+
+### Live tracking socket
+
+`ws(s)://<host>/api/v1/rides/<id>/track/live/` pushes the `/track/` payload
+whenever the ride changes: a location ping (simulated or from a device) or a
+state change. The protocol is JSON text frames:
+
+| Direction | Message | Meaning |
+|---|---|---|
+| client → server | `{"type": "auth", "token": "<access token>"}` | must be the **first** message, within 10 s |
+| server → client | `{"type": "track", "track": {…}}` | the current snapshot, sent once on auth and again after every change |
+| client → server | `{"type": "ping"}` | keep-alive; answered with `{"type": "pong"}` |
+| server → client | `{"type": "error", "code": 4403, "detail": "…"}` | sent just before the server closes with that code |
+
+The token travels in the first message, not in the URL, so it never reaches an
+access log. Access is checked on auth **and again before every push**.
+
+| Close code | Meaning | What the app does |
+|---|---|---|
+| 1000 | the ride finished; the last snapshot was sent | stops |
+| 4400 | malformed, oversized (> 4 KB) or out-of-order message | keeps polling |
+| 4401 | no auth in time, bad token, inactive user, or the token expired | renews the token, reconnects |
+| 4403 | not permitted (guardian without live location) | shows "live location is off" |
+| 4404 | no such ride, or not party to it | stops trying |
 
 ## Notifications
 

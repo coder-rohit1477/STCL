@@ -210,8 +210,17 @@ and a storage backend.
 
 ## Deliberate non-goals for this phase
 
-No Celery, no Redis, no Docker orchestration for the app tier, no WebSockets, no
-CI pipeline. Live tracking will start as HTTP polling over `RideLocationPing`;
-if that proves too coarse during the demo, it can be swapped for Channels later.
-This is a prototype whose priority is a working end-to-end demo and an easy local
-setup, so production infrastructure is out of scope until the flows exist.
+*(Written at Phase 0, kept for the record.)* No Celery, no Redis, no Docker
+orchestration for the app tier, no WebSockets, no CI pipeline. Live tracking
+will start as HTTP polling over `RideLocationPing`; if that proves too coarse
+during the demo, it can be swapped for Channels later. This is a prototype whose
+priority is a working end-to-end demo and an easy local setup, so production
+infrastructure is out of scope until the flows exist.
+
+Since then CI, Docker and live push have arrived. Live tracking runs on Django
+Channels: the API serves ASGI (gunicorn with uvicorn workers in the image,
+daphne behind `runserver` locally, Windows included). Writes announce "ride
+changed" after commit through a channel layer (Redis in production, in-memory
+otherwise), and each socket rebuilds its snapshot with the exact code behind
+`GET /rides/<id>/track/`. Polling stayed, as the fallback and a 30 s safety
+net. Celery is still absent: nothing needs a job queue yet.
