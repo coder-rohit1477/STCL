@@ -22,10 +22,13 @@ Built as a university PBL prototype. The implementation tracks the project SRS a
 >
 > **Not proven, stated rather than implied.** The Flutter app runs as a **web
 > build** (`make mobile-web`), checked in a real browser for the driver, student
-> and guardian roles, but it has never run on a phone or emulator and **no APK
-> exists**: the development machine has no Android SDK, no Java runtime and an
-> incomplete Xcode. The app's tokens sit in `shared_preferences`, not the
-> platform keychain (see [Staying signed in](#staying-signed-in)). Google Maps
+> and guardian roles, but it has never run on a phone or emulator: the
+> development machine has no Android SDK, no Java runtime and an incomplete
+> Xcode. CI builds a release **APK on every pull request** (artifact
+> `stcl-android-apk`), which proves the native build compiles; nobody has yet
+> installed it on a device. On a phone the app keeps its tokens in the OS
+> keychain; that code path is unit-tested but unrun on hardware (see
+> [Staying signed in](#staying-signed-in)). Google Maps
 > and Razorpay have never been contacted, because no keys are configured. Push,
 > SMS and calls are not implemented, and GPS is a labelled server-side
 > simulation. Monthly fees can be paid in the student portal through the
@@ -430,8 +433,9 @@ cd backend/api && ./.venv/bin/python manage.py recompute_fees
 
 ## Staying signed in
 
-An access token lasts **5 minutes**; a refresh token lasts **1 day**. Both
-clients, the web panel and the Flutter app, follow the same rule:
+An access token lasts **5 minutes**; a refresh token lasts **1 day** and is
+**single use**. Both clients, the web panel and the Flutter app, follow the
+same rule:
 
 ```
 call ──► 401 ──► POST /auth/token/refresh/ (once) ──► 200 ──► retry the call
@@ -439,23 +443,52 @@ call ──► 401 ──► POST /auth/token/refresh/ (once) ──► 200 ─�
                                     └─► 401 ──► session over: back to sign-in, saying why
 ```
 
-- Calls that expire together **share one refresh**.
+- Every refresh returns a **new pair** and retires the refresh token it was
+  given, so a copied token stops working the next time the real client
+  refreshes.
+- Calls that expire together **share one refresh**. Two panel tabs that
+  refresh at the same instant are both answered (checked in a real browser:
+  0.00 s apart, both accepted, both still signed in).
 - A network failure or a server error during refresh does **not** end the
   session; nothing says the token is invalid.
 - The app saves its tokens, so a restart or reload resumes the sign-in. If the
   backend is unreachable at launch, it offers **Retry** and keeps the sign-in.
-- Signing out removes the saved tokens. Each sign-in starts with fresh screen
+- **Signing out revokes the session on the server** (`POST /auth/logout/`),
+  then removes the saved tokens. The device forgets them first, so signing
+  out never waits on the network. Each sign-in starts with fresh screen
   state, so the next user on a shared device never sees the last one's cab,
   rides or payments while their own load.
+- `POST /auth/logout/all/` signs a user out of **every** device (a lost phone).
 - Lifetimes come from `STCL_JWT_ACCESS_SECONDS` and `STCL_JWT_REFRESH_SECONDS`
   (defaults 300 and 86400); an access token outliving its refresh token is
-  refused at start.
+  refused at start. The grace window is `STCL_JWT_REUSE_GRACE_SECONDS`
+  (default 30).
 
-**Trade-off, stated:** the app stores tokens with `shared_preferences`
-(app-private storage on a phone, localStorage in a browser), not the platform
-keychain. `flutter_secure_storage` needs Android and iOS setup that cannot be
-built or checked on this machine. Refresh tokens are not revoked on sign-out
-(no token blacklist); they expire after a day.
+### A stolen refresh token
+
+A retired refresh token that comes back means two parties hold it, and the
+server cannot tell the user from the thief. So it **revokes every session
+that user has**, answers `401 token_reused`, and logs
+`refresh token reused: revoked N session(s) for user …` (the account, never
+the token). Within **30 s** of a rotation the same token is answered with a
+fresh pair instead: two tabs refreshing together, or a phone whose network
+dropped the reply, must not sign anyone out. Only a rotation opens that
+window; a signed-out token never does. Rotation is decided under a row lock,
+so simultaneous refreshes are handled one after the other.
+
+**Where tokens live.** On Android and iOS, in the OS keychain
+(`flutter_secure_storage`: Android Keystore, iOS Keychain with
+`unlocked_this_device`, so tokens never leave the phone in a backup). An
+update moves tokens saved by an earlier version out of plain storage, and a
+reinstall starts signed out even though iOS keeps Keychain items. In a
+browser, both clients use `localStorage`: "secure storage" on the web keeps
+its key in the same place, and needs WebCrypto, which browsers withhold from
+plain-http LAN addresses like the Windows demo. There the protection is the
+server's: single-use, revocable tokens.
+
+**Stated limits.** Access tokens are not tracked: revocation reaches them
+when they expire, within 5 minutes. The keychain path is unit-tested and
+compiles in CI's APK build, but has not run on a real phone.
 
 ## Ratings and driver standing
 
@@ -594,9 +627,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1406 |
-| Admin + student portal | `make test-admin` | 154 |
-| Mobile widget tests | `make test-mobile` | 261 |
+| Backend | `make test-backend` | 1437 |
+| Admin + student portal | `make test-admin` | 161 |
+| Mobile widget tests | `make test-mobile` | 274 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 

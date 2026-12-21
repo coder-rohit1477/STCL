@@ -1,10 +1,12 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The two JWTs a signed-in user holds.
 ///
 /// The access token is short-lived (5 minutes by default) and goes on every
-/// request; the refresh token lives a day and is only ever sent to
-/// `/auth/token/refresh/` to get a new access token.
+/// request; the refresh token is single use: `/auth/token/refresh/` swaps it
+/// for a new pair, and `/auth/logout/` revokes it.
 class StoredTokens {
   const StoredTokens({required this.access, required this.refresh});
 
@@ -19,18 +21,91 @@ abstract class TokenStore {
   Future<void> clear();
 }
 
-/// Tokens in `shared_preferences`: app-private storage on a phone, the site's
-/// localStorage in a browser (the same place the web panel keeps its own).
+/// The store for this platform: the OS keychain on a phone, localStorage in a
+/// browser.
 ///
-/// Not the platform keychain: `flutter_secure_storage` needs Android and iOS
-/// setup that cannot be built or verified on the development machine, and
-/// shipping storage nobody has run would be worse than stating the trade-off.
-/// The refresh token is the sensitive one; it expires after a day.
+/// The browser keeps `shared_preferences` on purpose. "Secure storage" on the
+/// web encrypts with a key kept in the same localStorage, which protects
+/// nothing, and needs WebCrypto, which browsers withhold from plain-http
+/// addresses such as a laptop serving the demo over the LAN. There the
+/// protection is the server's: refresh tokens are single use and revocable.
+Future<TokenStore> openTokenStore() async {
+  final prefs = await SharedPreferences.getInstance();
+  if (kIsWeb) return PrefsTokenStore(prefs);
+  return SecureTokenStore.open(prefs: prefs);
+}
+
+/// Tokens in the platform's secure store: the iOS Keychain, and on Android
+/// storage encrypted with a key held by the Android Keystore.
+///
+/// Two things happen on first use:
+///
+/// - **Moving in.** Tokens saved by an earlier version in plain
+///   `shared_preferences` are moved here and deleted there, so an update
+///   neither signs anyone out nor leaves a copy behind.
+/// - **Starting clean after a reinstall.** iOS keeps Keychain items when an
+///   app is deleted, so a reinstall would silently resume the old session.
+///   `shared_preferences` *is* wiped on uninstall, so a marker kept there says
+///   whether this install has run before; without it the store is cleared.
+class SecureTokenStore implements TokenStore {
+  SecureTokenStore(this._storage);
+
+  /// Open the store, moving in old tokens and clearing a previous install's.
+  static Future<SecureTokenStore> open({
+    required SharedPreferences prefs,
+    FlutterSecureStorage storage = defaultStorage,
+  }) async {
+    final store = SecureTokenStore(storage);
+    if (prefs.getBool(_installedKey) != true) {
+      await store.clear(); // a previous install's Keychain items
+      final legacy = await PrefsTokenStore(prefs).read();
+      if (legacy != null) await store.write(legacy);
+      await PrefsTokenStore(prefs).clear();
+      await prefs.setBool(_installedKey, true);
+    }
+    return store;
+  }
+
+  /// Readable only while the phone is unlocked, and never carried to another
+  /// device by a backup or a device transfer.
+  static const defaultStorage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
+
+  static const _installedKey = 'stcl.mobile.secureStore.installed';
+  static const _accessKey = 'stcl.mobile.accessToken';
+  static const _refreshKey = 'stcl.mobile.refreshToken';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<StoredTokens?> read() async {
+    final access = await _storage.read(key: _accessKey);
+    final refresh = await _storage.read(key: _refreshKey);
+    if (access == null || refresh == null) return null;
+    return StoredTokens(access: access, refresh: refresh);
+  }
+
+  @override
+  Future<void> write(StoredTokens tokens) async {
+    await _storage.write(key: _accessKey, value: tokens.access);
+    await _storage.write(key: _refreshKey, value: tokens.refresh);
+  }
+
+  @override
+  Future<void> clear() async {
+    await _storage.delete(key: _accessKey);
+    await _storage.delete(key: _refreshKey);
+  }
+}
+
+/// Tokens in `shared_preferences`: the site's localStorage in a browser (the
+/// same place the web panel keeps its own). On a phone, only the old home of
+/// tokens that [SecureTokenStore] moves out of.
 class PrefsTokenStore implements TokenStore {
   PrefsTokenStore(this._prefs);
-
-  static Future<PrefsTokenStore> open() async =>
-      PrefsTokenStore(await SharedPreferences.getInstance());
 
   static const _accessKey = 'stcl.mobile.accessToken';
   static const _refreshKey = 'stcl.mobile.refreshToken';

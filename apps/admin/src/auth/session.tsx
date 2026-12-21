@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import {
   ApiError,
   clearSession,
+  endSession,
   fetchMe,
   getAccessToken,
   getStoredUser,
@@ -44,7 +45,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const signOut = useCallback(() => {
-    clearSession();
+    endSession(); // revokes the refresh token on the server too
     setUser(null);
     setError(null);
   }, []);

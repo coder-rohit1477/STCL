@@ -44,7 +44,10 @@ sign-in: Dashboard, Driver Verification, Students, Drivers, Rides, SOS,
 Complaints, and a read-only Payments ledger. It holds the JWT in `localStorage`
 behind try/catch so private-mode browsers degrade to a non-persistent session
 rather than crashing, and retries once through `/auth/token/refresh/` on a 401 so
-a panel left open over a long demo does not bounce the admin to sign-in.
+a panel left open over a long demo does not bounce the admin to sign-in. Refresh
+tokens are single use (accounts/tokens.py), so the panel refreshes once for all
+the calls that expired together, keeps the rotated token, and, if another tab
+rotated first, uses the pair that tab stored.
 
 Zero runtime dependencies beyond React: routing is a forty-line hash router
 (`src/router.ts`), and every screen is built from four shared primitives in

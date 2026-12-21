@@ -85,6 +85,8 @@ INSTALLED_APPS = [
     "corsheaders",
     "drf_spectacular",
     "channels",
+    # Records every refresh token issued, so one can be revoked (accounts/tokens.py).
+    "rest_framework_simplejwt.token_blacklist",
     # STCL domain apps
     "core",
     "accounts",
@@ -274,7 +276,17 @@ if _JWT_ACCESS_SECONDS >= _JWT_REFRESH_SECONDS:
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(seconds=_JWT_ACCESS_SECONDS),
     "REFRESH_TOKEN_LIFETIME": timedelta(seconds=_JWT_REFRESH_SECONDS),
+    # Every refresh returns a new refresh token and retires the old one. The
+    # refresh endpoint is our own (accounts/tokens.py), which adds reuse
+    # detection; these flags say the same thing for anything else in simplejwt.
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
+
+# A retired refresh token presented again within this many seconds of its
+# rotation is a race (two tabs, a dropped response) and gets a fresh pair.
+# Later than that, it is treated as stolen and every session is revoked.
+STCL_JWT_REUSE_GRACE_SECONDS = _seconds("STCL_JWT_REUSE_GRACE_SECONDS", 30)
 
 
 REST_FRAMEWORK = {

@@ -374,3 +374,20 @@ class StudentProfileSerializer(serializers.Serializer):
 
     def get_commute_weekdays_source(self, student) -> str:
         return "STUDENT" if student.commute_weekdays else "INSTITUTION_DEFAULT"
+
+
+class RefreshRequestSerializer(serializers.Serializer):
+    """A refresh token, for `/auth/token/refresh/` and `/auth/logout/`."""
+
+    refresh = serializers.CharField()
+
+
+class TokenPairSerializer(serializers.Serializer):
+    """A fresh access token and the refresh token that replaces the old one."""
+
+    access = serializers.CharField()
+    refresh = serializers.CharField()
+
+
+class RevokedSerializer(serializers.Serializer):
+    revoked = serializers.IntegerField(help_text="Refresh tokens revoked.")

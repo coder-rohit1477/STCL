@@ -118,7 +118,7 @@ class Session extends ChangeNotifier {
     _error = null;
     _restoreError = null;
     notifyListeners();
-    await _client.endSession();
+    await _client.signOut(); // also revokes the session on the server
   }
 
   /// The backend refused the refresh token: back to sign-in, saying why.
