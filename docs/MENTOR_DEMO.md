@@ -485,7 +485,7 @@ Say it plainly rather than being asked:
 
 ## Closing (15 seconds)
 
-> "1,769 automated tests — 1,377 backend, 154 in the panel and portal, 238 in
+> "1,821 automated tests — 1,406 backend, 154 in the panel and portal, 261 in
 > the Flutter app — plus four end-to-end scripts that drive the real HTTP API.
 > CI runs all of them on every pull request, and builds the app for the web.
 > The panel, the portal's fee payment and the app's driver screens were each

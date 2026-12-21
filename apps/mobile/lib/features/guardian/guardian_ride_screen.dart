@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,15 +6,17 @@ import '../../shared/formatting.dart';
 import '../../shared/status_chip.dart';
 import '../../shared/trip_route.dart';
 import '../maps/ride_map_view.dart';
+import '../rides/live_track.dart';
 import '../rides/models/ride.dart';
 import '../student/live_tracking_card.dart';
 import 'guardian_controller.dart';
 
 /// One student's ride, watched by their guardian.
 ///
-/// State and location both come from `GET /rides/<id>/track/`, polled while the
-/// screen is open. If the student has turned live location off, the screen says
-/// so plainly instead of pretending there is nothing to show.
+/// State and location come from the server: pushed over the live socket while
+/// it is open, polled from `GET /rides/<id>/track/` when it is not (see
+/// [TrackingScheduler]). If the student has turned live location off, the
+/// screen says so plainly instead of pretending there is nothing to show.
 class GuardianRideScreen extends StatefulWidget {
   const GuardianRideScreen({required this.ride, super.key});
 
@@ -29,17 +29,32 @@ class GuardianRideScreen extends StatefulWidget {
 class _GuardianRideScreenState extends State<GuardianRideScreen> {
   static const _interval = Duration(seconds: 5);
 
-  Timer? _timer;
   GuardianController? _controller;
-  DateTime? _lastPolledAt;
+  TrackingScheduler? _scheduler;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _poll();
-      _timer = Timer.periodic(_interval, (_) => _poll());
+      final controller = _controller!;
+      _scheduler = TrackingScheduler(
+        poll: (rideId) async {
+          await controller.loadTrack(rideId);
+          return controller.track;
+        },
+        onTrack: controller.applyTrack,
+        onRefused: (code, detail) {
+          if (code == LiveClosed.forbidden) {
+            controller.denyTrack(detail ?? 'Live location is turned off.');
+          }
+        },
+        onChange: () {
+          if (mounted) setState(() {});
+        },
+        live: context.read<LiveTrackSource?>(),
+        fastInterval: _interval,
+      )..start(widget.ride.id);
     });
   }
 
@@ -52,20 +67,13 @@ class _GuardianRideScreenState extends State<GuardianRideScreen> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _scheduler?.dispose();
     _controller?.clearTrack();
     super.dispose();
   }
 
   Future<void> _poll() async {
-    final controller = _controller;
-    if (controller == null || !mounted) return;
-    await controller.loadTrack(widget.ride.id);
-    if (mounted) setState(() => _lastPolledAt = DateTime.now());
-
-    // Nothing more to watch once the ride is over.
-    final track = controller.track;
-    if (track != null && track.isFinished) _timer?.cancel();
+    await _scheduler?.pollNow();
   }
 
   @override
@@ -124,8 +132,8 @@ class _GuardianRideScreenState extends State<GuardianRideScreen> {
             ] else if (track != null) ...[
               LiveTrackingCard(
                 track: track,
-                polling: _timer?.isActive ?? false,
-                lastPolledAt: _lastPolledAt,
+                mode: _scheduler?.mode ?? TrackingMode.stopped,
+                lastPolledAt: _scheduler?.lastUpdatedAt,
                 onRefresh: controller.busy ? null : _poll,
               ),
               const SizedBox(height: 12),

@@ -16,7 +16,7 @@ from accounts.models import DriverProfile, StudentProfile
 from core import domain
 from engagement import services as engagement
 from engagement.models import Notification, Rating
-from rides import tracking
+from rides import broadcast, tracking
 from rides.models import Ride, RideLocationPing
 
 
@@ -169,6 +169,7 @@ def accept_ride(*, ride_id: int, driver: DriverProfile) -> Ride:
     ride.vehicle = driver.vehicles.filter(is_active=True).first()
     ride.transition_to(domain.RIDE_ACCEPTED, save=False)
     ride.save(update_fields=["driver", "vehicle", *Ride.TRANSITION_FIELDS, "updated_at"])
+    broadcast.announce_changed(ride)
 
     notify_ride_parties(
         ride,
@@ -278,6 +279,7 @@ def _advance(
     _assert_assigned_driver(ride, driver)
     ride.transition_to(target, save=False)
     ride.save(update_fields=[*Ride.TRANSITION_FIELDS, *extra_fields, "updated_at"])
+    broadcast.announce_changed(ride)
     return ride
 
 
@@ -315,6 +317,7 @@ def mark_arrived(*, ride_id: int, driver: DriverProfile) -> Ride:
 
     ride.arrived_at = timezone.now()
     ride.save(update_fields=["arrived_at", "updated_at"])
+    broadcast.announce_changed(ride)
 
     notify_ride_parties(
         ride,
@@ -410,6 +413,7 @@ def cancel_ride(*, ride_id: int, actor, reason: str = "") -> Ride:
     ride.cancelled_by = actor
     ride.transition_to(domain.RIDE_CANCELLED, reason=reason, save=False)
     ride.save(update_fields=[*Ride.TRANSITION_FIELDS, "cancelled_by", "updated_at"])
+    broadcast.announce_changed(ride)
 
     # Tell the other party, when there is one.
     if who == "student" and ride.driver_id is not None:
@@ -460,13 +464,15 @@ def record_location(
     _assert_assigned_driver(ride, driver)
     _assert_trackable(ride)
 
-    return RideLocationPing.objects.create(
+    ping = RideLocationPing.objects.create(
         ride=ride,
         latitude=latitude,
         longitude=longitude,
         recorded_at=timezone.now(),
         is_simulated=is_simulated,
     )
+    broadcast.announce_changed(ride)
+    return ping
 
 
 @transaction.atomic
@@ -484,13 +490,15 @@ def simulate_next_location(*, ride_id: int, driver: DriverProfile) -> RideLocati
     steps_taken = simulated_steps_on_current_leg(ride)
     latitude, longitude, _ = tracking.next_simulated_point(ride, steps_taken)
 
-    return RideLocationPing.objects.create(
+    ping = RideLocationPing.objects.create(
         ride=ride,
         latitude=latitude,
         longitude=longitude,
         recorded_at=timezone.now(),
         is_simulated=True,
     )
+    broadcast.announce_changed(ride)
+    return ping
 
 
 def simulated_steps_on_current_leg(ride: Ride) -> int:

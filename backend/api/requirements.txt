@@ -7,8 +7,16 @@ psycopg[binary]==3.3.4
 django-cors-headers==4.9.0
 drf-spectacular==0.28.0
 python-dotenv==1.2.1
-# Production serving: WSGI server, static files, DATABASE_URL parsing, errors.
+# Production serving: ASGI under gunicorn, static files, DATABASE_URL, errors.
 gunicorn==27.0.1
+uvicorn[standard]==0.58.0
+uvicorn-worker==0.4.0
+# Live tracking over WebSockets: Channels, Redis between workers in production,
+# and daphne so `manage.py runserver` serves sockets on every platform.
+channels==4.3.2
+channels-redis==4.3.0
+redis==8.2.1
+daphne==4.2.3
 whitenoise==6.12.0
 dj-database-url==3.2.0
 sentry-sdk==3.1.0

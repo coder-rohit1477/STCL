@@ -102,6 +102,31 @@ class ApiClient {
   /// True while the client holds tokens, whether or not they are still valid.
   bool get hasSession => _refreshToken != null;
 
+  /// The current access token, for the one caller that cannot use a header:
+  /// the live tracking socket sends it as its first message.
+  String? get accessToken => _accessToken;
+
+  /// The WebSocket URL for an API [path]: the API base with http(s) swapped
+  /// for ws(s), so the socket always follows the configured server.
+  Uri liveUri(String path) {
+    final base = Uri.parse('$_baseUrl$path');
+    return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws');
+  }
+
+  /// Get a fresh access token, as a 401 would. True with one in hand. If the
+  /// refresh token is refused the session ends, exactly as on a 401. A network
+  /// failure throws: it says nothing about the session.
+  Future<bool> renewAccess() async {
+    final session = _refreshToken;
+    if (session == null) return false;
+    final renewed = await _refreshAccess();
+    if (!renewed && _refreshToken == session) {
+      await endSession();
+      onSessionExpired?.call();
+    }
+    return renewed;
+  }
+
   /// Hold a freshly issued pair and save it for the next launch.
   Future<void> startSession({
     required String access,

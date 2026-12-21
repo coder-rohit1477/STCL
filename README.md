@@ -180,10 +180,31 @@ the contract has six states and no `ARRIVED`. Illegal transitions return **409**
 and write nothing.
 
 While a ride is under way the driver's location is persisted as
-`RideLocationPing` rows and the student app polls `GET /rides/<id>/track/`. The
-feed is a **controlled server-side simulation** in this phase, deterministic and
-clearly labelled as simulated in both apps; the real-device endpoint exists
-alongside it.
+`RideLocationPing` rows. The feed is a **controlled server-side simulation** in
+this phase, deterministic and clearly labelled as simulated in both apps; the
+real-device endpoint exists alongside it.
+
+### Live updates: pushed, with polling as the fallback
+
+Student and guardian screens open a WebSocket to
+`/api/v1/rides/<id>/track/live/` (Django Channels). Every location ping and
+every state change is announced **after its transaction commits**, and each
+open socket then re-reads the ride through the same access check and the same
+serializer as `GET /rides/<id>/track/`. A push therefore can never show more
+than the HTTP endpoint would: revoke a guardian's live location mid-ride and
+their socket closes with 4403 before the next position is sent.
+
+The app shows which route it is on: **Live** (pushed), **Updating** (polling
+every few seconds because the socket is down) or **Paused** (ride over). While
+live it still polls every 30 s as a safety net, because a broadcast is best
+effort. A dropped socket falls back to fast polling and reconnects with backoff
+(2 s → 30 s); an expired token (close 4401) is renewed and the socket reopened
+at once. Measured in the browser: a new position reached both screens in
+**≤ 0.3 s**, with no `/track/` request in between.
+
+Across several server processes the announcements travel through Redis
+(`REDIS_URL`). Without it, an in-memory layer is used and the container runs
+**one** worker, so a push always reaches every socket.
 
 Student, driver and guardian screens all draw that one feed on a map, with an ETA
 and the remaining distance. The map is a projection of data the feed already
@@ -573,9 +594,9 @@ make gen-check   # fail if the generated domain constants are stale
 
 | Suite | Command | Tests |
 |---|---|---|
-| Backend | `make test-backend` | 1377 |
+| Backend | `make test-backend` | 1406 |
 | Admin + student portal | `make test-admin` | 154 |
-| Mobile widget tests | `make test-mobile` | 238 |
+| Mobile widget tests | `make test-mobile` | 261 |
 
 The backend suite needs a reachable PostgreSQL; the other two do not.
 

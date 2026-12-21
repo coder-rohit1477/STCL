@@ -1,25 +1,29 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/formatting.dart';
+import '../rides/live_track.dart';
 import '../rides/models/ride_track.dart';
 
 /// The student's live view of where their driver is.
 ///
 /// Sits under the map and carries the numbers the map cannot show: the ETA,
 /// the distance still to go, the driver's coordinates and how many updates have
-/// arrived. Every value here came from a poll of `GET /rides/<id>/track/` — the
-/// card never animates a driver forward on its own.
+/// arrived. Every value came from the server, pushed over the live socket or
+/// polled from `GET /rides/<id>/track/`; the card never animates a driver
+/// forward on its own.
 class LiveTrackingCard extends StatelessWidget {
   const LiveTrackingCard({
     required this.track,
-    required this.polling,
+    required this.mode,
     required this.lastPolledAt,
     this.onRefresh,
     super.key,
   });
 
   final RideTrack track;
-  final bool polling;
+
+  /// How the card is being kept current: pushed (live), polled, or not.
+  final TrackingMode mode;
   final DateTime? lastPolledAt;
   final VoidCallback? onRefresh;
 
@@ -46,7 +50,7 @@ class LiveTrackingCard extends StatelessWidget {
                   style: theme.textTheme.titleSmall,
                 ),
                 const Spacer(),
-                _LiveDot(polling: polling),
+                _LiveDot(mode: mode),
               ],
             ),
             const SizedBox(height: 14),
@@ -220,28 +224,35 @@ class LiveTrackingCard extends StatelessWidget {
   }
 }
 
-/// A small pulse showing whether the app is actively polling.
+/// Whether updates are pushed (Live), fetched every few seconds (Updating),
+/// or stopped (Paused).
 class _LiveDot extends StatelessWidget {
-  const _LiveDot({required this.polling});
+  const _LiveDot({required this.mode});
 
-  final bool polling;
+  final TrackingMode mode;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final (label, color) = switch (mode) {
+      TrackingMode.live => ('Live', scheme.primary),
+      TrackingMode.polling => ('Updating', scheme.tertiary),
+      TrackingMode.stopped => ('Paused', scheme.outlineVariant),
+    };
     return Row(
+      key: Key('tracking-mode-${mode.name}'),
       children: [
         Container(
           width: 8,
           height: 8,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: polling ? scheme.primary : scheme.outlineVariant,
+            color: color,
           ),
         ),
         const SizedBox(width: 6),
         Text(
-          polling ? 'Live' : 'Paused',
+          label,
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: scheme.outline,
               ),

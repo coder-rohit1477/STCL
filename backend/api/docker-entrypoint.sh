@@ -8,9 +8,21 @@ set -eu
 
 python manage.py migrate --noinput
 
-exec gunicorn config.wsgi:application \
+# ASGI, so one process serves HTTP and the live-tracking WebSockets.
+#
+# Without REDIS_URL the channel layer is in memory and reaches only sockets in
+# its own process: with two workers, a ping handled by one would never reach a
+# student connected to the other. So no Redis means one worker.
+workers="${GUNICORN_WORKERS:-2}"
+if [ -z "${REDIS_URL:-}" ] && [ "$workers" != "1" ]; then
+    echo "REDIS_URL is not set: running 1 worker so live tracking reaches every socket." >&2
+    workers=1
+fi
+
+exec gunicorn config.asgi:application \
+    --worker-class uvicorn_worker.UvicornWorker \
     --bind "0.0.0.0:${PORT:-8000}" \
-    --workers "${GUNICORN_WORKERS:-2}" \
+    --workers "$workers" \
     --timeout "${GUNICORN_TIMEOUT:-60}" \
     --error-logfile -
 # No gunicorn access log: the app writes one JSON line per request itself, with

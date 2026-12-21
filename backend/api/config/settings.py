@@ -72,6 +72,8 @@ if _render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
 
 INSTALLED_APPS = [
+    # First: makes `runserver` serve the ASGI app, WebSockets included.
+    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -82,6 +84,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "corsheaders",
     "drf_spectacular",
+    "channels",
     # STCL domain apps
     "core",
     "accounts",
@@ -119,6 +122,42 @@ if not DEBUG:
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+
+# Live tracking pushes "ride changed" between server processes over a channel
+# layer. Redis in production (REDIS_URL); in memory otherwise, which only
+# reaches sockets in the same process: fine for runserver and tests, and why
+# docker-entrypoint.sh runs a single worker when REDIS_URL is unset.
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+
+#: Seconds a Redis read may take. channels_redis waits for messages with a
+#: blocking pop of 5 s, and redis-py 8's default socket timeout is also 5 s,
+#: so with the defaults every idle socket died exactly when its wait ended.
+#: Above the pop, but finite, so a dead Redis connection still errors.
+REDIS_SOCKET_TIMEOUT = 30
+
+
+def channel_layers(redis_url: str) -> dict:
+    if not redis_url:
+        return {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+    return {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [
+                    {
+                        "address": redis_url,
+                        "socket_timeout": REDIS_SOCKET_TIMEOUT,
+                        "socket_connect_timeout": 5,
+                        "health_check_interval": 30,
+                    }
+                ]
+            },
+        }
+    }
+
+
+CHANNEL_LAYERS = channel_layers(REDIS_URL)
 ASGI_APPLICATION = "config.asgi.application"
 
 TEMPLATES = [

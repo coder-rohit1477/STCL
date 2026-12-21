@@ -62,6 +62,21 @@ class GuardianController extends LoadingController {
     return ok;
   }
 
+  /// A snapshot pushed over the live socket.
+  void applyTrack(RideTrack track) {
+    _track = track;
+    _trackDenied = null;
+    notifyListeners();
+  }
+
+  /// The live socket was refused because the student turned live location
+  /// off: the same state a 403 from the poll produces.
+  void denyTrack(String message) {
+    _track = null;
+    _trackDenied = message;
+    notifyListeners();
+  }
+
   void clearTrack() {
     _track = null;
     _trackDenied = null;
