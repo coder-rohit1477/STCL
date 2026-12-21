@@ -14,6 +14,7 @@ import 'package:stcl_mobile/features/payments/payments_controller.dart';
 import 'package:stcl_mobile/features/payments/payments_repository.dart';
 import 'package:stcl_mobile/features/ratings/ratings_controller.dart';
 import 'package:stcl_mobile/features/ratings/ratings_repository.dart';
+import 'package:stcl_mobile/features/rides/live_track.dart';
 import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
 import 'package:stcl_mobile/features/safety/safety_repository.dart';
@@ -48,6 +49,7 @@ Future<Controllers> pumpScreen(
   Widget screen, {
   required FakeHttpClient fake,
   Duration pollInterval = const Duration(seconds: 4),
+  LiveTrackSource? live,
 }) async {
   final client = fakeApiClient(fake);
   final repository = RidesRepository(client);
@@ -56,6 +58,7 @@ Future<Controllers> pumpScreen(
   final trackingController = RideTrackingController(
     repository,
     interval: pollInterval,
+    live: live,
   );
   final sosController = SosController(SafetyRepository(client));
   final notificationsController = NotificationsController(
@@ -87,6 +90,7 @@ Future<Controllers> pumpScreen(
         // The dashboards read Session only for the greeting; a bare instance is
         // enough to render them in isolation.
         ChangeNotifierProvider(create: (_) => Session(client: client)),
+        Provider<LiveTrackSource?>.value(value: live),
         ChangeNotifierProvider.value(value: studentController),
         ChangeNotifierProvider.value(value: driverController),
         ChangeNotifierProvider.value(value: trackingController),

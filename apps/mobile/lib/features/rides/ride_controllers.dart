@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/domain/generated.dart';
+import 'live_track.dart';
 import 'models/driver_availability.dart';
 import 'models/fare_quote.dart';
 import 'models/place.dart';
@@ -243,74 +244,81 @@ class DriverRidesController extends LoadingController {
   }
 }
 
-/// Polls one ride's live tracking feed for the student.
+/// Follows one ride's live tracking feed: pushed over a socket when it can
+/// be, polled when it cannot (see [TrackingScheduler]).
 ///
-/// The driver's position and the ride's state both come from
-/// `GET /rides/<id>/track/` — this class only decides *when* to ask. It never
-/// advances a ride or moves a marker on its own.
+/// The driver's position and the ride's state come from the server: the
+/// socket pushes the same snapshot as `GET /rides/<id>/track/`. This class
+/// never advances a ride or moves a marker on its own.
 class RideTrackingController extends LoadingController {
   RideTrackingController(
     this._repository, {
     Duration interval = const Duration(seconds: 4),
-  }) : _interval = interval;
+    Duration safetyInterval = const Duration(seconds: 30),
+    LiveTrackSource? live,
+  }) {
+    _scheduler = TrackingScheduler(
+      poll: _fetch,
+      onTrack: (track) {
+        _track = track;
+        // A push proves the feed works: drop a stale poll error.
+        clearError();
+        notifyListeners();
+      },
+      onChange: notifyListeners,
+      live: live,
+      fastInterval: interval,
+      safetyInterval: safetyInterval,
+    );
+  }
 
   final RidesRepository _repository;
-  final Duration _interval;
-
-  Timer? _timer;
-  String? _rideId;
+  late final TrackingScheduler _scheduler;
   RideTrack? _track;
-  DateTime? _lastPolledAt;
   bool _disposed = false;
 
   RideTrack? get track => _track;
-  bool get isPolling => _timer?.isActive ?? false;
-  DateTime? get lastPolledAt => _lastPolledAt;
+  TrackingMode get mode => _scheduler.mode;
 
-  /// Begin polling [rideId]. Safe to call again with the same id.
+  /// True while following the ride, by either route.
+  bool get isPolling => _scheduler.mode != TrackingMode.stopped;
+
+  /// True while the server pushes changes over the socket.
+  bool get isLive => _scheduler.mode == TrackingMode.live;
+
+  /// When the latest snapshot arrived, pushed or polled.
+  DateTime? get lastPolledAt => _scheduler.lastUpdatedAt;
+
+  /// Begin following [rideId]. Safe to call again with the same id.
   void start(String rideId) {
-    if (_rideId == rideId && isPolling) return;
-    _rideId = rideId;
-    _track = null;
-    unawaited(pollOnce());
-    _restartTimer();
+    if (_scheduler.rideId != rideId) _track = null;
+    _scheduler.start(rideId);
   }
 
-  void stop() {
-    _timer?.cancel();
-    _timer = null;
-  }
+  void stop() => _scheduler.stop();
 
-  void _restartTimer() {
-    _timer?.cancel();
-    _timer = Timer.periodic(_interval, (_) => unawaited(pollOnce()));
-  }
+  /// Fetch once. Exposed so a pull-to-refresh, and a test, can be explicit.
+  Future<bool> pollOnce() async => await _scheduler.pollNow() != null;
 
-  /// Fetch once. Exposed so a pull-to-refresh — and a test — can be explicit.
-  Future<bool> pollOnce() async {
-    final rideId = _rideId;
-    if (rideId == null || _disposed) return false;
-
+  Future<RideTrack?> _fetch(String rideId) async {
+    RideTrack? fetched;
     final ok = await guard(() async {
-      _track = await _repository.track(rideId);
-      _lastPolledAt = DateTime.now();
+      fetched = await _repository.track(rideId);
     });
-
-    // Once the ride is finished there is nothing left to watch.
-    if (_track?.isFinished ?? false) stop();
-    return ok;
+    if (ok && rideId == _scheduler.rideId) _track = fetched;
+    return ok ? fetched : null;
   }
 
   @override
   void dispose() {
     _disposed = true;
-    stop();
+    _scheduler.dispose();
     super.dispose();
   }
 
   @override
   void notifyListeners() {
-    // A poll can land after the screen is gone; do not shout into the void.
+    // A poll or a push can land after the screen is gone.
     if (_disposed) return;
     super.notifyListeners();
   }

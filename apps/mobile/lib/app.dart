@@ -19,6 +19,7 @@ import 'features/payments/payments_controller.dart';
 import 'features/payments/payments_repository.dart';
 import 'features/ratings/ratings_controller.dart';
 import 'features/ratings/ratings_repository.dart';
+import 'features/rides/live_track.dart';
 import 'features/rides/ride_controllers.dart';
 import 'features/rides/rides_repository.dart';
 import 'features/safety/safety_repository.dart';
@@ -30,9 +31,12 @@ import 'shared/theme.dart';
 
 /// Root widget. One Flutter app, four role experiences.
 class StclApp extends StatelessWidget {
-  const StclApp({required this.client, super.key});
+  const StclApp({required this.client, this.live, super.key});
 
   final ApiClient client;
+
+  /// Where live tracking comes from; the real socket unless a test swaps it.
+  final LiveTrackSource? live;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +49,7 @@ class StclApp extends StatelessWidget {
     final complaints = ComplaintsRepository(client);
     final commute = CommuteRepository(client);
     final ratings = RatingsRepository(client);
+    final liveTracking = live ?? SocketLiveTrackSource(client);
 
     // Both ride controllers are provided at the root so a role shell can be
     // swapped without re-wiring dependencies. Each only fetches once its own
@@ -54,54 +59,59 @@ class StclApp extends StatelessWidget {
     // whenever the signed-in user changes (Session.epoch): the next user can
     // never be shown the last one's cab, rides or payments while their own
     // are loading. Rebuilding the MaterialApp also closes any open screen.
-    return ChangeNotifierProvider(
-      // Resumes a sign-in saved by an earlier launch, if main() loaded one.
-      create: (_) => Session(client: client)..restore(),
-      child: Builder(
-        builder: (context) => MultiProvider(
-          key: ValueKey(context.select<Session, int>((s) => s.epoch)),
-          providers: [
-            ChangeNotifierProvider(
-              create: (_) => StudentRidesController(repository),
+    return Provider<LiveTrackSource>.value(
+      value: liveTracking,
+      child: ChangeNotifierProvider(
+        // Resumes a sign-in saved by an earlier launch, if main() loaded one.
+        create: (_) => Session(client: client)..restore(),
+        child: Builder(
+          builder: (context) => MultiProvider(
+            key: ValueKey(context.select<Session, int>((s) => s.epoch)),
+            providers: [
+              ChangeNotifierProvider(
+                create: (_) => StudentRidesController(repository),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => DriverRidesController(repository),
+              ),
+              ChangeNotifierProvider(
+                create: (_) =>
+                    RideTrackingController(repository, live: liveTracking),
+              ),
+              ChangeNotifierProvider(create: (_) => SosController(safety)),
+              ChangeNotifierProvider(
+                create: (_) => NotificationsController(notifications),
+              ),
+              ChangeNotifierProvider(
+                  create: (_) => GuardianController(guardians)),
+              ChangeNotifierProvider(
+                  create: (_) => PaymentsController(payments)),
+              ChangeNotifierProvider(
+                create: (_) => SubscriptionsController(payments),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => VerificationController(verification),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => ComplaintsController(complaints),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => DriverCommuteController(commute),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => DriverPerformanceController(commute),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => RatingsController(ratings),
+              ),
+            ],
+            child: MaterialApp(
+              title: 'STCL',
+              debugShowCheckedModeBanner: false,
+              theme: buildTheme(Brightness.light),
+              darkTheme: buildTheme(Brightness.dark),
+              home: const _RoleGate(),
             ),
-            ChangeNotifierProvider(
-              create: (_) => DriverRidesController(repository),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => RideTrackingController(repository),
-            ),
-            ChangeNotifierProvider(create: (_) => SosController(safety)),
-            ChangeNotifierProvider(
-              create: (_) => NotificationsController(notifications),
-            ),
-            ChangeNotifierProvider(
-                create: (_) => GuardianController(guardians)),
-            ChangeNotifierProvider(create: (_) => PaymentsController(payments)),
-            ChangeNotifierProvider(
-              create: (_) => SubscriptionsController(payments),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => VerificationController(verification),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => ComplaintsController(complaints),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => DriverCommuteController(commute),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => DriverPerformanceController(commute),
-            ),
-            ChangeNotifierProvider(
-              create: (_) => RatingsController(ratings),
-            ),
-          ],
-          child: MaterialApp(
-            title: 'STCL',
-            debugShowCheckedModeBanner: false,
-            theme: buildTheme(Brightness.light),
-            darkTheme: buildTheme(Brightness.dark),
-            home: const _RoleGate(),
           ),
         ),
       ),

@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stcl_mobile/core/domain/generated.dart';
+import 'package:stcl_mobile/features/rides/live_track.dart';
 import 'package:stcl_mobile/features/rides/models/ride_track.dart';
 import 'package:stcl_mobile/features/rides/ride_controllers.dart';
 import 'package:stcl_mobile/features/rides/rides_repository.dart';
@@ -27,12 +28,16 @@ RideTrackingController controllerFor(
       interval: interval,
     );
 
-Widget wrapCard(RideTrack track, {bool polling = true, DateTime? polledAt}) =>
+Widget wrapCard(
+  RideTrack track, {
+  TrackingMode mode = TrackingMode.polling,
+  DateTime? polledAt,
+}) =>
     MaterialApp(
       home: Scaffold(
         body: LiveTrackingCard(
           track: track,
-          polling: polling,
+          mode: mode,
           lastPolledAt: polledAt,
         ),
       ),
@@ -341,18 +346,17 @@ void main() {
       expect(find.byKey(const Key('simulated-notice')), findsNothing);
     });
 
-    testWidgets('shows whether polling is live or paused', (tester) async {
-      await tester.pumpWidget(
-        wrapCard(trackFrom(trackJson(trail: [pingJson()]))),
-      );
+    testWidgets('says Live only when pushed, Updating when polled',
+        (tester) async {
+      final track = trackFrom(trackJson(trail: [pingJson()]));
+      await tester.pumpWidget(wrapCard(track, mode: TrackingMode.live));
       expect(find.text('Live'), findsOneWidget);
 
-      await tester.pumpWidget(
-        wrapCard(
-          trackFrom(trackJson(trail: [pingJson()])),
-          polling: false,
-        ),
-      );
+      await tester.pumpWidget(wrapCard(track));
+      expect(find.text('Updating'), findsOneWidget);
+      expect(find.text('Live'), findsNothing);
+
+      await tester.pumpWidget(wrapCard(track, mode: TrackingMode.stopped));
       expect(find.text('Paused'), findsOneWidget);
     });
   });

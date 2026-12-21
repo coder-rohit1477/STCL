@@ -42,9 +42,9 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _refresh();
-      // Start the live feed. The controller polls the backend; this screen only
-      // renders what comes back.
+      context.read<StudentRidesController>().refreshActiveRide();
+      // Start the live feed: one poll now, then pushes over the socket (or
+      // polling while it is down). This screen only renders what comes back.
       _tracking?.start(widget.rideId);
       // Payment history tells us whether this ride is already settled.
       context.read<PaymentsController>().refreshHistory();
@@ -178,7 +178,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
         const SizedBox(height: 12),
         LiveTrackingCard(
           track: tracking.track!,
-          polling: tracking.isPolling,
+          mode: tracking.mode,
           lastPolledAt: tracking.lastPolledAt,
           onRefresh: tracking.busy ? null : tracking.pollOnce,
         ),
