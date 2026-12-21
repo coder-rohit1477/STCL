@@ -81,10 +81,17 @@ class NetworkException implements Exception {
 /// itself is refused does the session end, through [onSessionExpired]. The
 /// web panel follows the same rule (`apps/admin/src/api/client.ts`).
 class ApiClient {
-  ApiClient({http.Client? httpClient, String? baseUrl, TokenStore? tokenStore})
-      : _http = httpClient ?? http.Client(),
+  ApiClient({
+    http.Client? httpClient,
+    String? baseUrl,
+    TokenStore? tokenStore,
+    this.revokeTimeout = const Duration(seconds: 5),
+  })  : _http = httpClient ?? http.Client(),
         _baseUrl = baseUrl ?? AppConfig.apiBaseUrl,
         _store = tokenStore ?? MemoryTokenStore();
+
+  /// How long [signOut] waits for the server to confirm the revocation.
+  final Duration revokeTimeout;
 
   final http.Client _http;
   final String _baseUrl;
@@ -154,6 +161,24 @@ class ApiClient {
     _accessToken = null;
     _refreshToken = null;
     await _store.clear();
+  }
+
+  /// Sign out on purpose: forget the tokens, then revoke the refresh token
+  /// on the server so a copy of it (a backup, a lost phone) stops working.
+  ///
+  /// The tokens go first, so signing out never waits on the network. The
+  /// revocation is best effort and gives up after [revokeTimeout]: offline,
+  /// the token simply expires on its own.
+  Future<void> signOut() async {
+    final refresh = _refreshToken;
+    await endSession();
+    if (refresh == null) return;
+    try {
+      await _request('POST', '/auth/logout/', {'refresh': refresh}, null)
+          .timeout(revokeTimeout);
+    } catch (_) {
+      // Unreachable or slow: the local sign-out has already happened.
+    }
   }
 
   Map<String, String> _headers(String? access) => {
