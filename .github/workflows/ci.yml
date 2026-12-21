@@ -129,10 +129,12 @@ jobs:
             -e POSTGRES_DB=stcl_dev -e POSTGRES_USER=stcl \
             -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine
           until docker exec db pg_isready -U stcl -d stcl_dev >/dev/null 2>&1; do sleep 1; done
+          docker run -d --name redis --network stcl-ci redis:8-alpine
 
           key=$(python3 -c "import secrets; print(secrets.token_urlsafe(50))")
           docker run -d --name api --network stcl-ci -p 8000:8000 \
             -e DATABASE_URL=postgres://stcl@db:5432/stcl_dev \
+            -e REDIS_URL=redis://redis:6379/0 \
             -e DJANGO_SECRET_KEY="$key" \
             -e DJANGO_ALLOWED_HOSTS=localhost \
             stcl-api
@@ -145,6 +147,30 @@ jobs:
           health=$(curl -fsS localhost:8000/api/v1/health/)
           echo "health: $health"
           echo "$health" | grep -q '"database":"ok"'
+          echo "$health" | grep -q '"realtime":"redis"'
+
+          echo "the live-tracking socket is served by the ASGI workers, and a bad token is refused"
+          docker exec -i api python - <<'PY'
+          import asyncio, json
+          import websockets
+
+          URL = "ws://127.0.0.1:8000/api/v1/rides/00000000-0000-0000-0000-000000000000/track/live/"
+
+          async def main():
+              async with websockets.connect(URL) as ws:
+                  await ws.send(json.dumps({"type": "auth", "token": "not-a-token"}))
+                  error = json.loads(await ws.recv())
+                  assert error["code"] == 4401, error
+                  try:
+                      await ws.recv()
+                  except websockets.ConnectionClosed as closed:
+                      assert closed.rcvd.code == 4401, closed.rcvd
+                  else:
+                      raise AssertionError("socket stayed open")
+
+          asyncio.run(main())
+          print("websocket ok")
+          PY
 
           echo "plain HTTP on any other path redirects to HTTPS"
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/schema/)" = 301

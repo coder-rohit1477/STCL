@@ -49,6 +49,23 @@ services:
       # Two workers fit the free tier's 512 MB.
       - key: GUNICORN_WORKERS
         value: "2"
+      # Live tracking: carries "ride changed" between the two workers.
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: stcl-realtime
+          property: connectionString
+
+  # Redis-compatible store for the live-tracking channel layer. Private: only
+  # services in this account can reach it. Nothing durable lives here; losing
+  # it only drops clients back to polling until it returns.
+  - type: keyvalue
+    name: stcl-realtime
+    plan: free
+    region: singapore
+    ipAllowList: []
+    # channels_redis gives its keys a TTL; evict only those under pressure.
+    maxmemoryPolicy: volatile-lru
 
   - type: web
     name: stcl-admin
